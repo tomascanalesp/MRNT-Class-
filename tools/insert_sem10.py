@@ -9,7 +9,6 @@ parts=[]
 for s in sl:
     f=["type: 's-image'","src: "+q(s['src']),"icons: "+val(s['icons']),"alt: "+q(s['alt'])]
     if 'verses' in s: f+=["verses: "+val(s['verses']),"hotspots: "+val(s['hotspots'])]
-    if 'note' in s: f.append("note: "+q(s['note']))
     parts.append("{\n    "+",\n    ".join(f)+"\n  }")
 block="""}, {
   id: '4t2026-sem10',
