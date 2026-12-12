@@ -89,10 +89,12 @@ def verses_of(book, ch):
     if not first:
         return {}
     vs, cur, start = {}, int(first.group(1) or 1), first.end()
+    combo = []
     while True:
         found = None
         for cand in (cur + 1, cur + 2):
-            m = re.compile(r'(?<!\d)(?<!\d[.:,])%d(?= ?[^\d\s.,:;–\-])' % cand).search(txt, start)
+            # También versículos combinados a mitad de capítulo, p. ej. "25-26 El Dios…" (Ro 16).
+            m = re.compile(r'(?<!\d)(?<!\d[.:,])%d(?:-(\d+) )?(?= ?[^\d\s.,:;–\-])' % cand).search(txt, start)
             if m and (found is None or m.start() < found[1].start()):
                 found = (cand, m)
         if not found:
@@ -100,7 +102,13 @@ def verses_of(book, ch):
             break
         vs[cur] = txt[start:found[1].start()]
         cur, start = found[0], found[1].end()
+        if found[1].group(1):  # "25-26": el texto queda en el último y se copia al primero
+            combo.append((cur, int(found[1].group(1))))
+            cur = int(found[1].group(1))
     out = {n: re.sub(r'\s+', ' ', t).strip() for n, t in vs.items()}
+    for a, b in combo:
+        for n in range(a, b):
+            out[n] = out[b]
     # Versículos combinados al inicio (1-2): todos comparten el mismo texto.
     for n in range(1, min(out) if out else 1):
         out[n] = out[min(out)]
