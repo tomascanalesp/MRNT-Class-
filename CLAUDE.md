@@ -32,7 +32,10 @@ App de una sola página (`index.html`, React sin build) publicada en GitHub Page
 ## Adivina la canción (juego)
 - Código en `index.html` (`CancionController`, constantes `CANCION_*`); estado en `sessions/<SID>/cancion`.
 - Las canciones van en `CANCION_SONGS` (título, alias, tipo, `youtubeId`, `inicio` y `coro` en segundos).
-  En pantalla nunca se muestra el video: solo un reproductor dibujado.
+  Mientras se adivina nunca se muestra el video (solo un reproductor dibujado). En el coro, con el "karaoke"
+  activado (`cancionAudio/video`, por defecto sí), el aparato que tiene la música muestra el video (letra si la trae).
+  El reproductor usa www.youtube.com (no nocookie) para que una sesión con YouTube Premium quite los anuncios.
+  No se guardan letras en el repo (derechos de autor).
   Solo se reproducen desde YouTube (no se descarga nada). Con `coro` desconocido se usa 50 s.
   Categorías de la lista: `CANCION_CATS` (por `tipo`/`grupo`) y `CANCION_TAG_IDS` (temas por id); `cd` pone una canción tema también en su CD.
 - Quién escucha la música: `sessions/<SID>/cancionAudio` (`nadie` por defecto, `uno` = una persona, p. ej. la tele del salón, `pantalla`, `todos`).

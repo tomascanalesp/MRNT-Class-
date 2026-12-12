@@ -22250,7 +22250,7 @@ function useCancionTick(on, ms) {
 
 /* Reproductor de audio invisible (YouTube) — SOLO en los aparatos que tienen
    permiso de escuchar. Los demás ni siquiera cargan el video. */
-function CancionAudio({ SID, videoId, clip, end }) {
+function CancionAudio({ SID, videoId, clip, end, show }) {
   const hostRef = useRef(null);
   const playerRef = useRef(null);
   const readyRef = useRef(false);
@@ -22258,6 +22258,9 @@ function CancionAudio({ SID, videoId, clip, end }) {
   propsRef.current = { videoId, clip, end };
   const errSentRef = useRef(0);
   const [unlocked, setUnlocked] = useState(__cancionUnlocked);
+  const [hideVid, setHideVid] = useState(false);
+  useEffect(() => { if (!show) setHideVid(false); }, [show, videoId]);
+  const visible = !!show && !hideVid && !!videoId;
 
   const sync = () => {
     const p = playerRef.current, YT = window.YT;
@@ -22311,10 +22314,15 @@ function CancionAudio({ SID, videoId, clip, end }) {
       hostRef.current.appendChild(el);
       playerRef.current = new YT.Player(el, {
         videoId, width: '200', height: '200',
-        host: 'https://www.youtube-nocookie.com',
+        host: 'https://www.youtube.com', // con sesión de YouTube Premium en este navegador, sin anuncios
         playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, start },
         events: {
-          onReady: (e) => { readyRef.current = true; try { e.target.mute(); } catch (_) {} sync(); },
+          onReady: (e) => {
+            readyRef.current = true;
+            try { const f = e.target.getIframe(); f.style.width = '100%'; f.style.height = '100%'; f.style.border = '0'; } catch (_) {}
+            try { e.target.mute(); } catch (_) {}
+            sync();
+          },
           onError: (e) => reportErr(e && e.data),
         },
       });
@@ -22332,10 +22340,17 @@ function CancionAudio({ SID, videoId, clip, end }) {
     sync(); // dentro del toque: el navegador deja sonar el audio
   };
   return h(React.Fragment, null,
-    h('div', { ref: hostRef, 'aria-hidden': true, style: { position: 'fixed', left: 0, bottom: 0, width: 200, height: 200, opacity: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 } }),
+    // Oculto mientras se adivina; en el coro (modo karaoke) se ve grande, con la letra si el video la trae.
+    h('div', { ref: hostRef, 'aria-hidden': !visible, style: visible
+      ? { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(94vw, 960px, calc((100vh - 120px) * 16 / 9))', aspectRatio: '16 / 9', opacity: 1, pointerEvents: 'none', overflow: 'hidden', zIndex: 400, borderRadius: 16, background: '#000', boxShadow: '0 0 0 100vmax rgba(10,14,46,.78), 0 20px 60px rgba(0,0,0,.6)' }
+      : { position: 'fixed', left: 0, bottom: 0, width: 200, height: 200, opacity: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 } }),
+    visible ? h('button', {
+      onClick: () => setHideVid(true),
+      style: { position: 'fixed', right: 14, top: 14, zIndex: 401, border: 'none', borderRadius: 999, padding: '9px 16px', background: 'rgba(255,255,255,.92)', color: '#0a0e2e', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 800, fontSize: 14, letterSpacing: '.04em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.35)' }
+    }, '✕ Ocultar video') : null,
     !unlocked ? h('button', {
       onClick: unlock,
-      style: { position: 'fixed', left: '50%', top: 64, transform: 'translateX(-50%)', zIndex: 270, maxWidth: '92vw', border: 'none', borderRadius: 999, padding: '14px 24px', background: `linear-gradient(135deg,${CANCION_COLOR},${CANCION_DARK})`, color: '#fff', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 16, letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 12px 30px rgba(219,39,119,.45)', animation: 'mr-icPulse 1.6s ease-in-out infinite' }
+      style: { position: 'fixed', left: '50%', top: 64, transform: 'translateX(-50%)', zIndex: 450, maxWidth: '92vw', border: 'none', borderRadius: 999, padding: '14px 24px', background: `linear-gradient(135deg,${CANCION_COLOR},${CANCION_DARK})`, color: '#fff', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 16, letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 12px 30px rgba(219,39,119,.45)', animation: 'mr-icPulse 1.6s ease-in-out infinite' }
     }, '🔊 Toca aquí para activar la música en este aparato') : null,
   );
 }
@@ -22450,7 +22465,7 @@ function CancionAudioConfig({ SID, cfg, users }) {
   const mode = cfg.mode || 'nadie';
   const set = (v) => db.ref(`sessions/${SID}/cancionAudio`).set(v).catch(() => {});
   const opt = (key, label, hint) => h('button', {
-    key, onClick: () => set({ mode: key, uid: key === 'uno' ? (cfg.uid || null) : null }),
+    key, onClick: () => set(Object.assign({}, cfg, { mode: key, uid: key === 'uno' ? (cfg.uid || null) : null })),
     style: { flex: '1 1 120px', textAlign: 'left', borderRadius: 12, padding: '9px 11px', cursor: 'pointer', border: mode === key ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.15)', background: mode === key ? 'rgba(219,39,119,.1)' : '#fff' }
   },
     h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 14, color: mode === key ? CANCION_DARK : '#0a0e2e', textTransform: 'uppercase', letterSpacing: '.04em' } }, label),
@@ -22467,10 +22482,14 @@ function CancionAudioConfig({ SID, cfg, users }) {
     ),
     mode === 'uno' ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
       people.length === 0 ? h('div', { style: { fontSize: 12, color: 'var(--muted)' } }, 'No hay nadie conectado todavía.') : people.map((u) => h('button', {
-        key: u.uid, onClick: () => set({ mode: 'uno', uid: u.uid }),
+        key: u.uid, onClick: () => set(Object.assign({}, cfg, { mode: 'uno', uid: u.uid })),
         style: { display: 'flex', alignItems: 'center', gap: 6, borderRadius: 20, padding: '5px 11px 5px 5px', cursor: 'pointer', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 13, color: '#0a0e2e', border: cfg.uid === u.uid ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.12)', background: cfg.uid === u.uid ? 'rgba(219,39,119,.12)' : '#fff' }
       }, h(AvatarBubble, { profile: u, size: 22 }), u.name || 'Sin nombre', cfg.uid === u.uid ? ' 🔊' : '')),
     ) : null,
+    h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#0a0e2e', lineHeight: 1.35, cursor: 'pointer', padding: '4px 2px' } },
+      h('input', { type: 'checkbox', checked: cfg.video !== false, onChange: (e) => set(Object.assign({}, cfg, { mode, video: e.target.checked })), style: { marginTop: 2, accentColor: CANCION_COLOR } }),
+      h('span', null, h('b', null, '🎤 Karaoke en el coro: '), 'al adivinar (o revelar) se ve el video en el aparato que tiene la música, para cantar todos con la letra (si el video la trae). Mientras se adivina nunca se ve.'),
+    ),
     mode !== 'nadie' ? h('div', { style: { fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.4 } }, 'En ese aparato aparece un botón "🔊 Activar la música": hay que tocarlo una vez (el navegador no deja sonar audio sin un toque).') : null,
   );
 }
@@ -22695,7 +22714,7 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
     headerBar,
     participants.length ? h(EmojiRoster, { juegosUsers: participants, scores, myId }) : null,
     body,
-    iHear ? h(CancionAudio, { SID, videoId: audioOn ? song.youtubeId : null, clip, end: chorusEnd }) : null,
+    iHear ? h(CancionAudio, { SID, videoId: audioOn ? song.youtubeId : null, clip, end: chorusEnd, show: gState === 'chorus' && audioCfg.video !== false }) : null,
     h(CancionPopup, { popup: game.popup, myId }),
     audioErrToast,
   );
