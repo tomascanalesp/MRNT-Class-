@@ -110,6 +110,13 @@ html,body{margin:0;height:100%}
   // Alias globales para que el código legacy pueda usar `db`, `auth`, `storage` sin `window.`
   var db = window.db, auth = window.auth, storage = firebase.storage();
   window.storage = storage;
+  // Hora del servidor: cada celular puede tener su reloj desfasado (minutos u
+  // horas). Los temporizadores compartidos (roundStartTime, startTime…) se
+  // escriben y se leen con serverNow() para que todos vean el mismo tiempo.
+  window.__srvOffset = 0;
+  window.db.ref('.info/serverTimeOffset').on('value', (snap) => { window.__srvOffset = Number(snap.val()) || 0; });
+  function serverNow() { return Date.now() + (window.__srvOffset || 0); }
+  window.serverNow = serverNow;
 
 </script>
 <script>
@@ -119,7 +126,7 @@ const APP_VERSION = '2026-06-27-sala3d-v15';
 // Número de versión de la app: SUBIRLO al agregar un juego o actividad nueva.
 // Al iniciar un juego el admin lo anota en sessions/<SID>/build y quien tenga
 // la página vieja abierta (número menor) se recarga sola, una vez.
-const APP_BUILD = 2;
+const APP_BUILD = 3;
 function mrntCheckBuild(build) {
   if (!(build > APP_BUILD)) return;
   try {
@@ -1206,14 +1213,17 @@ const AvatarBubble = ({
 
 /* ── useTimer  (líneas 1017-1032) ── */
 function useTimer(startTime, duration) {
-  const [elapsed, setElapsed] = useState(startTime ? Math.floor((Date.now() - startTime) / 1000) : 0);
+  // Elapsed nunca negativo: si el reloj de quien inició la ronda iba adelantado,
+  // el tiempo restante no puede pasar de la duración (antes salían 15 min).
+  const calcElapsed = () => Math.max(0, Math.floor((serverNow() - startTime) / 1000));
+  const [elapsed, setElapsed] = useState(startTime ? calcElapsed() : 0);
   useEffect(() => {
     if (!startTime) { setElapsed(0); return; }
     // Recalcula de inmediato al cambiar de ronda para no arrastrar el elapsed
     // de la ronda anterior (que haría que la nueva tarjeta salga ya "vencida").
-    setElapsed(Math.floor((Date.now() - startTime) / 1000));
+    setElapsed(calcElapsed());
     const iv = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTime) / 1000));
+      setElapsed(calcElapsed());
     }, 1000);
     return () => clearInterval(iv);
   }, [startTime]);
@@ -9643,14 +9653,14 @@ function VideoOverlay({
     db.ref(`sessions/${SID}/video`).update({
       state,
       position: Number(position) || 0,
-      updatedAt: Date.now()
+      updatedAt: serverNow()
     });
   };
   const syncFromFirebase = () => {
     const p = playerRef.current;
     const v = vidRef.current;
     if (!p || !readyRef.current || !v || !window.YT) return;
-    const target = v.state === 'playing' ? (v.position || 0) + Math.max(0, (Date.now() - (v.updatedAt || Date.now())) / 1000) : v.position || 0;
+    const target = v.state === 'playing' ? (v.position || 0) + Math.max(0, (serverNow() - (v.updatedAt || serverNow())) / 1000) : v.position || 0;
     let cur = 0;
     try {
       cur = p.getCurrentTime() || 0;
@@ -10113,7 +10123,7 @@ function WordCloudActivity({
       word: clean,
       uid: myId,
       color: users[myId]?.color || '#3b82f6',
-      ts: Date.now()
+      ts: serverNow()
     });
     setInput('');
     setSending(false);
@@ -10557,7 +10567,7 @@ function MisionActivity({
       avatar: me.avatar || '👤',
       photo: me.photo || null,
       text: t.slice(0, 240),
-      ts: Date.now()
+      ts: serverNow()
     });
     setText('');
     setSending(false);
@@ -10573,7 +10583,7 @@ function MisionActivity({
       color: myColor,
       avatar: me.avatar || '🙏',
       photo: me.photo || null,
-      ts: Date.now()
+      ts: serverNow()
     });
   };
   const isOver = remaining <= 0;
@@ -11209,7 +11219,7 @@ function SurveyModal({
       daysStudied: days,
       hasBibleStudents: bible,
       missionaryAction: mission,
-      ts: Date.now()
+      ts: serverNow()
     };
     try {
       // Vista en vivo: requerida — si falla, el usuario ve el error y reintenta.
@@ -14441,7 +14451,7 @@ function GameSelectMenu({
       display: 'flex',
       gap: 10
     }
-  }, /*#__PURE__*/React.createElement("span", null, "Al azar"), /*#__PURE__*/React.createElement("span", null, "1:30 por turno"))), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", null, "Al azar"), /*#__PURE__*/React.createElement("span", null, "2 min (3 si es difícil)"))), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 20,
       color: '#c2410c',
@@ -14828,7 +14838,7 @@ function KahootController({
     if (gState === 'question' && game?.qStartTime) {
       clearInterval(timerRef.current);
       timerRef.current = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - game.qStartTime) / 1000);
+        const elapsed = Math.floor((serverNow() - game.qStartTime) / 1000);
         const left = Math.max(0, GAME_TIMER - elapsed);
         setTimeLeft(left);
         if (left === 0) {
@@ -14856,7 +14866,7 @@ function KahootController({
   }, [game?.answers, gState, isAdmin, juegosUsers.length]);
   const handleAnswer = async ansIdx => {
     if (myAnswer !== null && myAnswer !== undefined) return;
-    const elapsed = game?.qStartTime ? Math.floor((Date.now() - game.qStartTime) / 1000) : GAME_TIMER;
+    const elapsed = game?.qStartTime ? Math.floor((serverNow() - game.qStartTime) / 1000) : GAME_TIMER;
     const speed = Math.max(0, GAME_TIMER - Math.min(elapsed, GAME_TIMER));
     const pts = currentQ?.correct === ansIdx ? Math.round(100 + speed * 30) : 0;
     await db.ref(`sessions/${SID}/juegos/answers/${myId}`).set(ansIdx);
@@ -14867,7 +14877,7 @@ function KahootController({
     await db.ref(`sessions/${SID}/juegos`).update({
       currentQ: next,
       gameState: 'question',
-      qStartTime: Date.now(),
+      qStartTime: serverNow(),
       answers: {}
     });
   };
@@ -14982,6 +14992,7 @@ function KahootController({
         });
       },
       onStartPictonary: async () => {
+        await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
         await db.ref(`sessions/${SID}/pictonary`).set({
           active: true,
           gameState: 'mode',
@@ -14989,6 +15000,7 @@ function KahootController({
         });
       },
       onStartEmoji: async () => {
+        await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
         await db.ref(`sessions/${SID}/emoji`).set({
           active: true,
           gameState: 'idle',
@@ -15031,7 +15043,7 @@ function KahootController({
           setCountdownDone(true);
           await db.ref(`sessions/${SID}/juegos`).update({
             gameState: 'question',
-            qStartTime: Date.now()
+            qStartTime: serverNow()
           });
         }
       }));
@@ -15145,7 +15157,7 @@ function KahootController({
   /* ── Resultados de pregunta ── */
   if (gState === 'results' && currentQ) {
     const isRight = myAnswer === currentQ.correct;
-    const elapsed = game?.qStartTime ? Math.floor((Date.now() - game.qStartTime) / 1000) : GAME_TIMER;
+    const elapsed = game?.qStartTime ? Math.floor((serverNow() - game.qStartTime) / 1000) : GAME_TIMER;
     const speed = Math.max(0, GAME_TIMER - Math.min(elapsed, GAME_TIMER));
     const pointsEarned = isRight ? Math.round(100 + speed * 30) : 0;
     return /*#__PURE__*/React.createElement(KahootResultCard, {
@@ -15230,7 +15242,7 @@ function KahootController({
 const saveGameHistory = (SID, scores, users) => {
   const sorted = Object.entries(scores || {}).sort((a, b) => b[1] - a[1]);
   if (!sorted.length) return Promise.resolve();
-  const gid = `${SID}_${Date.now()}`;
+  const gid = `${SID}_${serverNow()}`;
   return Promise.all(sorted.map(([uid, score], i) => db.ref(`gameHistory/${uid}/${gid}`).set({
     date: SID,
     score,
@@ -16006,7 +16018,7 @@ function TabuController({
       return;
     }
     const tick = () => {
-      const elapsed = Math.floor((Date.now() - game.roundStartTime) / 1000);
+      const elapsed = Math.floor((serverNow() - game.roundStartTime) / 1000);
       const left = Math.max(0, 180 - elapsed);
       setTimeLeft(left);
       if (left === 0 && isAdmin) {
@@ -16034,7 +16046,7 @@ function TabuController({
       gameState: 'playing',
       currentSpeaker: random.uid,
       currentCard: card,
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   const seleccionarManual = async uid => {
@@ -16044,14 +16056,14 @@ function TabuController({
       gameState: 'playing',
       currentSpeaker: uid,
       currentCard: card,
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   const otraCarta = async () => {
     const card = TABU_CARDS[Math.floor(Math.random() * TABU_CARDS.length)];
     await db.ref(`sessions/${SID}/tabu`).update({
       currentCard: card,
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   const adivinador = async uid => {
@@ -16725,7 +16737,7 @@ function QuienSoyController({
       gameState: 'playing',
       currentPlayer: random.uid,
       currentCharacter: character,
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   const seleccionarManual = async uid => {
@@ -16735,7 +16747,7 @@ function QuienSoyController({
       gameState: 'playing',
       currentPlayer: uid,
       currentCharacter: character,
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   const otroPersonaje = async () => {
@@ -17520,7 +17532,7 @@ function DibujaCanvas({
     if (!canDraw || !drawingRef.current) return;
     if (e.cancelable) e.preventDefault();
     curRef.current.push(getPt(e));
-    const now = Date.now();
+    const now = serverNow();
     if (now - lastWriteRef.current > 70) {
       lastWriteRef.current = now;
       writeLive();
@@ -18314,7 +18326,7 @@ function DibujaController({
       return;
     }
     const tick = () => {
-      const left = Math.max(0, TURN_SECONDS - Math.floor((Date.now() - game.roundStartTime) / 1000));
+      const left = Math.max(0, Math.min(TURN_SECONDS, TURN_SECONDS - Math.floor((serverNow() - game.roundStartTime) / 1000)));
       setTimeLeft(left);
     };
     tick();
@@ -18359,13 +18371,13 @@ function DibujaController({
       mode: val,
       modeRoll: {
         value: val,
-        ts: Date.now()
+        ts: serverNow()
       }
     });
     setTimeout(() => {
       ref().update({
         phase: 'draw',
-        roundStartTime: Date.now()
+        roundStartTime: serverNow()
       });
     }, 750);
   };
@@ -18375,7 +18387,7 @@ function DibujaController({
     clearDrawing();
     await ref().update({
       card: cat ? dibujaRandomCardForCat(cat) : dibujaRandomCard(),
-      roundStartTime: Date.now()
+      roundStartTime: serverNow()
     });
   };
   // Adivinaron: el equipo que adivinó (winnerTeamId) tira el dado y avanza.
@@ -18384,7 +18396,7 @@ function DibujaController({
     await ref().update({
       moveRoll: {
         value: move,
-        ts: Date.now()
+        ts: serverNow()
       },
       phase: 'moved',
       lastWinner: winnerTeamId
@@ -18490,7 +18502,7 @@ function DibujaController({
     const val = 1 + Math.floor(Math.random() * 6);
     await ref().child(`startRolls/${tid}`).set({
       value: val,
-      ts: Date.now()
+      ts: serverNow()
     });
   };
   const comenzarPartida = async () => {
@@ -19354,7 +19366,9 @@ function DibujaController({
 // de datos (Lugares, Personajes, Historias, Objetos, Verbos/Acciones); el
 // resto adivina por el chat lateral o en voz alta.
 
-const PICTONARY_ROUND_SECONDS = 90; // 1.5 min para dibujar
+const PICTONARY_ROUND_SECONDS = 120; // 2 min para dibujar
+const PICTONARY_HARD_SECONDS = 180; // 3 min si la carta es Difícil
+const pictonarySeconds = (item) => (item && item.dificultad === 'Difícil') ? PICTONARY_HARD_SECONDS : PICTONARY_ROUND_SECONDS;
 
 const PICTONARY_ITEMS = [
   { titulo: 'Belén', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Pesebre con una estrella grande encima', referencia: 'Lucas 2:4' },
@@ -19627,7 +19641,7 @@ const PICTONARY_ITEMS = [
 ];
 
 /* ═══ ADIVINA EL EMOJI — datos (mismo banco bíblico que Pictonary) ═══ */
-const EMOJI_ROUND_SECONDS = PICTONARY_ROUND_SECONDS; // mismo tiempo que Pictonary (90s)
+const EMOJI_ROUND_SECONDS = 90; // 1:30 por carta
 const EMOJI_POINTS = { 'Fácil': 10, 'Mediano': 15, 'Difícil': 20 };
 const EMOJI_MAP = {
   "Belén": "⭐👶🐑",
@@ -20003,7 +20017,11 @@ function emojiPickItem(history) {
 }
 
 
-const PICTONARY_COLORS = ['#0a0e2e', '#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#78350f'];
+const PICTONARY_COLORS = [
+  '#0a0e2e', '#6b7280', '#ef4444', '#f97316', '#f59e0b', '#facc15',
+  '#84cc16', '#10b981', '#166534', '#06b6d4', '#3b82f6', '#1e3a8a',
+  '#8b5cf6', '#ec4899', '#fda4af', '#f5deb3', '#d2a679', '#78350f'
+];
 
 // Dado de categoría: 5 categorías disponibles + 1 cara repetida para
 // completar las 6 caras de un cubo.
@@ -20133,7 +20151,7 @@ function PictonaryCanvas({ SID, canDraw, color, tool, strokes, live, height = 32
     if (e.cancelable) e.preventDefault();
     curRef.current.push(getPt(e));
     setLocalLive({ tool, color, points: [...curRef.current] });
-    const now = Date.now();
+    const now = serverNow();
     if (now - lastWriteRef.current > 70) {
       lastWriteRef.current = now;
       writeLive();
@@ -20351,7 +20369,6 @@ const PICTAB_TEAM_AVATARS = ['🦁', '🐺', '🦊', '🐻', '🐼', '🦅', '�
 const PICTAB_TEAM_COLORS = ['#e74c3c', '#3498db'];
 const PICTAB_TEAM_NAMES = ['Equipo Rojo', 'Equipo Azul'];
 const PICTAB_MOVE_FACES = ['1', '2', '3', '4', '5', '6'];
-const PICTAB_ROUND_SECONDS = 75;
 const PICTAB_CAPTAIN_SECONDS = 15;
 
 // Elige una carta para (categoría, dificultad), evitando repetir las últimas usadas.
@@ -20641,13 +20658,13 @@ function PictabCaptains({ game, SID, users, myId, isAdmin }) {
   const [left, setLeft] = useState(PICTAB_CAPTAIN_SECONDS);
 
   useEffect(() => {
-    if (!deadline) { ref().update({ captainsDeadline: Date.now() + PICTAB_CAPTAIN_SECONDS * 1000 }); return; }
-    const iv = setInterval(() => { setLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))); }, 250);
+    if (!deadline) { ref().update({ captainsDeadline: serverNow() + PICTAB_CAPTAIN_SECONDS * 1000 }); return; }
+    const iv = setInterval(() => { setLeft(Math.max(0, Math.ceil((deadline - serverNow()) / 1000))); }, 250);
     return () => clearInterval(iv);
   }, [deadline]);
 
   useEffect(() => {
-    if (!isAdmin || !deadline || Date.now() < deadline) return;
+    if (!isAdmin || !deadline || serverNow() < deadline) return;
     const missing = order.filter((tid) => teams[tid] && !teams[tid].captain && Object.keys(teams[tid].members || {}).length > 0);
     if (!missing.length) return;
     const updates = {};
@@ -20755,7 +20772,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
   const currentCategoryKey = game.currentCategoryKey;
   const currentCatMeta = currentCategoryKey ? PICTAB_CATS[currentCategoryKey] : null;
   const scores = game.scores || {};
-  const { remaining, over } = useTimer(phase === 'draw' ? game.roundStartTime : null, PICTAB_ROUND_SECONDS);
+  const { remaining, over } = useTimer(phase === 'draw' ? game.roundStartTime : null, pictonarySeconds(game.currentItem));
   const [chatText, setChatText] = useState('');
   const [chatExpanded, setChatExpanded] = useState(false);
   const chatListRef = useRef(null);
@@ -20779,7 +20796,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
   const tirarMovimiento = async () => {
     if (!(isCaptain || isAdmin) || phase !== 'ready' || game.moveRoll) return;
     const move = 1 + Math.floor(Math.random() * 6);
-    await ref().update({ moveRoll: { value: move, ts: Date.now() } });
+    await ref().update({ moveRoll: { value: move, ts: serverNow() } });
     setTimeout(async () => {
       const cur = turnTeam.pos == null ? -1 : turnTeam.pos;
       const next = Math.min(PICTAB_GOAL, cur + move);
@@ -20791,18 +20808,18 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
         updates.phase = 'difficulty'; updates.isFinal = true; updates.allPlay = false;
         updates.currentCategoryKey = randomCat; updates.chosenCat = null; updates.difficultyRoll = null;
         await ref().update(updates);
-        ref().child('toast').set({ text: `🏁 ¡${turnTeam.name} llegó a la meta! Última prueba para ganar…`, ts: Date.now(), ms: 3500 });
+        ref().child('toast').set({ text: `🏁 ¡${turnTeam.name} llegó a la meta! Última prueba para ganar…`, ts: serverNow(), ms: 3500 });
       } else if (cell.white) {
         updates.phase = 'choose'; updates.isFinal = false; updates.allPlay = false;
         updates.currentCategoryKey = null; updates.difficultyRoll = null;
         await ref().update(updates);
-        ref().child('toast').set({ text: `⚪ Casilla libre — el capitán de ${turnTeam.name} elige la categoría`, ts: Date.now() });
+        ref().child('toast').set({ text: `⚪ Casilla libre — el capitán de ${turnTeam.name} elige la categoría`, ts: serverNow() });
       } else {
         updates.phase = 'difficulty'; updates.isFinal = false; updates.allPlay = !!cell.all;
         updates.currentCategoryKey = cell.cat; updates.chosenCat = null; updates.difficultyRoll = null;
         await ref().update(updates);
         const catLabel = PICTAB_CATS[cell.cat]?.label || '';
-        ref().child('toast').set({ text: cell.all ? `✏️✏️ ¡Cayó en ${catLabel}! Todos participan` : `🎯 ${turnTeam.name} cayó en ${catLabel} — sólo su equipo adivina`, ts: Date.now() });
+        ref().child('toast').set({ text: cell.all ? `✏️✏️ ¡Cayó en ${catLabel}! Todos participan` : `🎯 ${turnTeam.name} cayó en ${catLabel} — sólo su equipo adivina`, ts: serverNow() });
       }
     }, 900);
   };
@@ -20810,7 +20827,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
   const elegirColorBlanco = async (key) => {
     if (!(isCaptain || isAdmin) || phase !== 'choose') return;
     await ref().update({ currentCategoryKey: key, chosenCat: key, phase: 'difficulty', allPlay: false });
-    ref().child('toast').set({ text: `🎨 Categoría elegida: ${PICTAB_CATS[key].label}`, ts: Date.now() });
+    ref().child('toast').set({ text: `🎨 Categoría elegida: ${PICTAB_CATS[key].label}`, ts: serverNow() });
   };
 
   /* Auto: al entrar en "difficulty" el capitán (o el admin) tira el dado solo. */
@@ -20818,7 +20835,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
     if (phase !== 'difficulty' || game.difficultyRoll || !currentCategoryKey) return;
     if (!(isCaptain || isAdmin)) return;
     const idx = Math.floor(Math.random() * DIFFICULTY_DIE_FACES.length);
-    ref().update({ difficultyRoll: { index: idx, value: DIFFICULTY_DIE_FACES[idx], ts: Date.now() } });
+    ref().update({ difficultyRoll: { index: idx, value: DIFFICULTY_DIE_FACES[idx], ts: serverNow() } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, !!game.difficultyRoll, currentCategoryKey, isCaptain, isAdmin]);
 
@@ -20833,7 +20850,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
       const history = [...(game.history || []), item.titulo].slice(-10);
       const drawer = pictabTeamDrawer(turnTeam, users);
       ref().update({
-        currentItem: item, history, currentDrawer: drawer, roundStartTime: Date.now(),
+        currentItem: item, history, currentDrawer: drawer, roundStartTime: serverNow(),
         phase: 'draw', strokes: null, live: null, chat: null, solvedBy: null
       });
     }, 1100);
@@ -20859,7 +20876,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
   }, [chat.length, phase, currentItem?.titulo]);
 
   const resolverAdivinanza = async (winnerTid, guesserUid, guesserName, near) => {
-    const myToken = `${guesserUid}|${Date.now()}|${Math.random()}`;
+    const myToken = `${guesserUid}|${serverNow()}|${Math.random()}`;
     const lockRes = await ref().child('solvedBy').transaction((cur) => cur || myToken);
     if (!lockRes.committed || lockRes.snapshot.val() !== myToken) return;
 
@@ -20875,7 +20892,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
       const updates = {
         scores: newScores,
         gameState: 'finished', winner: winnerTid,
-        correctGuess: { text: `🎉 ¡${guesserName} ${verbo} "${item.titulo}"! ${teams[winnerTid]?.name} gana la partida`, ts: Date.now(), ms: 4000 }
+        correctGuess: { text: `🎉 ¡${guesserName} ${verbo} "${item.titulo}"! ${teams[winnerTid]?.name} gana la partida`, ts: serverNow(), ms: 4000 }
       };
       updates[`teams/${winnerTid}/points`] = (teams[winnerTid]?.points || 0) + 70;
       await ref().update(updates);
@@ -20892,7 +20909,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
     updates.currentCategoryKey = null; updates.currentItem = null; updates.currentDrawer = null;
     updates.roundStartTime = null; updates.strokes = null; updates.live = null; updates.chat = null;
     updates.allPlay = false; updates.isFinal = false; updates.solvedBy = null;
-    updates.correctGuess = { text: `🎉 ¡${guesserName} ${verbo} "${item.titulo}"! (${teams[winnerTid]?.name})`, ts: Date.now(), ms: 4000 };
+    updates.correctGuess = { text: `🎉 ¡${guesserName} ${verbo} "${item.titulo}"! (${teams[winnerTid]?.name})`, ts: serverNow(), ms: 4000 };
     await ref().update(updates);
   };
 
@@ -20935,7 +20952,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
     updates.currentCategoryKey = null; updates.currentItem = null; updates.currentDrawer = null;
     updates.roundStartTime = null; updates.strokes = null; updates.live = null; updates.chat = null;
     updates.allPlay = false; updates.isFinal = false; updates.solvedBy = null;
-    updates.toast = { text: '⏱️ Se acabó el tiempo — ¡juega el otro equipo!', ts: Date.now() };
+    updates.toast = { text: '⏱️ Se acabó el tiempo — ¡juega el otro equipo!', ts: serverNow() };
     await ref().update(updates);
   };
 
@@ -20954,7 +20971,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
     const t = chatText.trim();
     if (!t || !SID || !canSendChat) return;
     const me = users[myId] || {};
-    db.ref(`sessions/${SID}/pictonary/chat`).push({ uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#ffd000', text: t, ts: Date.now() }).catch(() => {});
+    db.ref(`sessions/${SID}/pictonary/chat`).push({ uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#ffd000', text: t, ts: serverNow() }).catch(() => {});
     setChatText('');
   };
 
@@ -21138,7 +21155,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
   const isDrawer = currentDrawerId === myId;
   const currentItem = game.currentItem;
   const scores = game.scores || {};
-  const { remaining, over } = useTimer(gState === 'playing' ? game.roundStartTime : null, PICTONARY_ROUND_SECONDS);
+  const { remaining, over } = useTimer(gState === 'playing' ? game.roundStartTime : null, pictonarySeconds(game.currentItem));
   const [chatText, setChatText] = useState('');
   const [chatExpanded, setChatExpanded] = useState(false);
   const chatListRef = useRef(null);
@@ -21186,7 +21203,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
     if (!categoria || !dificultad) return;
     const item = pictabPickItem(categoria, dificultad, game.history);
     const history = [...(game.history || []), item.titulo].slice(-8);
-    await ref().update({ gameState: 'playing', currentItem: item, roundStartTime: Date.now(), history });
+    await ref().update({ gameState: 'playing', currentItem: item, roundStartTime: serverNow(), history });
   };
   const cancelarRolling = async () => {
     await ref().update({ gameState: 'idle', currentDrawer: null, currentItem: null, categoryRoll: null, difficultyRoll: null, roundStartTime: null });
@@ -21200,7 +21217,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
       scores: newScores, gameState: 'idle', currentDrawer: null, currentItem: null,
       categoryRoll: null, difficultyRoll: null, roundStartTime: null, strokes: null, live: null, chat: null,
       libreSolvedBy: null,
-      correctGuess: { text: `🎉 ¡${uname || (users[uid] && users[uid].name) || 'Alguien'} ${verbo} "${currentItem?.titulo}"!`, ts: Date.now(), ms: 4000 }
+      correctGuess: { text: `🎉 ¡${uname || (users[uid] && users[uid].name) || 'Alguien'} ${verbo} "${currentItem?.titulo}"!`, ts: serverNow(), ms: 4000 }
     });
   };
   const skipTurn = async () => {
@@ -21217,7 +21234,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
     if (!t || !SID || isDrawer) return;
     const me = users[myId] || {};
     db.ref(`sessions/${SID}/pictonary/chat`).push({
-      uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#ffd000', text: t, ts: Date.now()
+      uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#ffd000', text: t, ts: serverNow()
     }).catch(() => {});
     setChatText('');
   };
@@ -21225,7 +21242,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
   /* Detección automática: cualquiera que no sea quien dibuja, si escribe la
      palabra exacta (sin tildes/mayúsculas) gana los puntos automáticamente. */
   const resolverAdivinanzaLibre = async (guesserUid, guesserName, near) => {
-    const myToken = `${guesserUid}|${Date.now()}|${Math.random()}`;
+    const myToken = `${guesserUid}|${serverNow()}|${Math.random()}`;
     const lockRes = await ref().child('libreSolvedBy').transaction((cur) => cur || myToken);
     if (!lockRes.committed || lockRes.snapshot.val() !== myToken) return;
     await adivinador(guesserUid, guesserName, near);
@@ -21345,7 +21362,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
           dieBlock('Categoría', CATEGORY_DIE_FACES, catIdx, rollCategoryDie, '🎲 Tirar'),
           dieBlock('Dificultad', DIFFICULTY_DIE_FACES, difIdx, rollDifficultyDie, '🎲 Tirar'),
         ),
-        isDrawer && bothRolled ? h('button', { onClick: empezarDibujo, style: { padding: '14px 28px', background: '#ffd000', border: 'none', borderRadius: 20, color: '#0a0e2e', fontWeight: 900, fontSize: 15, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 8px 24px rgba(255,208,0,.4)' } }, '🎨 ¡A dibujar! (1:30)') : null,
+        isDrawer && bothRolled ? h('button', { onClick: empezarDibujo, style: { padding: '14px 28px', background: '#ffd000', border: 'none', borderRadius: 20, color: '#0a0e2e', fontWeight: 900, fontSize: 15, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 8px 24px rgba(255,208,0,.4)' } }, `🎨 ¡A dibujar! (${game.difficultyRoll?.value === 'Difícil' ? '3:00' : '2:00'})`) : null,
         !isDrawer ? h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 13, fontStyle: 'italic' } }, 'Esperando a que termine de tirar los dados…') : null,
         isAdmin ? h('button', { onClick: cancelarRolling, style: { border: 'none', background: 'none', color: 'var(--muted)', fontSize: 12, textDecoration: 'underline', cursor: 'pointer' } }, 'Cancelar y elegir a otra persona') : null,
       ),
@@ -21667,7 +21684,7 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
   const nuevaCarta = async () => {
     const item = emojiPickItem(game.history);
     const history = [...(game.history || []), item.titulo].slice(-12);
-    await ref().update({ gameState: 'playing', currentItem: item, roundStartTime: Date.now(), history, chat: null, solvedBy: null, result: null, hintShown: null });
+    await ref().update({ gameState: 'playing', currentItem: item, roundStartTime: serverNow(), history, chat: null, solvedBy: null, result: null, hintShown: null });
   };
 
   const revelarPista = () => ref().update({ hintShown: true });
@@ -21683,11 +21700,11 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
       newScores[winner.uid] = (newScores[winner.uid] || 0) + pts;
       const prof = { name: winner.name || 'Jugador', avatar: winner.avatar || '👤', color: winner.color || '#8b5cf6' };
       updates['players/' + winner.uid] = prof;
-      result = { tone: 'win', winnerUid: winner.uid, winnerName: prof.name, winnerAvatar: prof.avatar, winnerColor: prof.color, titulo: currentItem?.titulo, emojis: currentItem?.emojis, near: !!near, pts, ts: Date.now(), ms: 4000 };
+      result = { tone: 'win', winnerUid: winner.uid, winnerName: prof.name, winnerAvatar: prof.avatar, winnerColor: prof.color, titulo: currentItem?.titulo, emojis: currentItem?.emojis, near: !!near, pts, ts: serverNow(), ms: 4000 };
     } else if (skipped) {
-      result = { tone: 'skip', titulo: currentItem?.titulo, emojis: currentItem?.emojis, ts: Date.now(), ms: 4000 };
+      result = { tone: 'skip', titulo: currentItem?.titulo, emojis: currentItem?.emojis, ts: serverNow(), ms: 4000 };
     } else {
-      result = { tone: 'timeout', titulo: currentItem?.titulo, emojis: currentItem?.emojis, ts: Date.now(), ms: 4000 };
+      result = { tone: 'timeout', titulo: currentItem?.titulo, emojis: currentItem?.emojis, ts: serverNow(), ms: 4000 };
     }
     updates.scores = newScores;
     updates.result = result;
@@ -21696,14 +21713,14 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
 
   // Sólo un cliente adjudica: se gana con un lock por transacción.
   const resolver = async (winner, near) => {
-    const token = `${(winner && winner.uid) || 'x'}|${Date.now()}|${Math.random()}`;
+    const token = `${(winner && winner.uid) || 'x'}|${serverNow()}|${Math.random()}`;
     const lock = await ref().child('solvedBy').transaction((cur) => cur || token);
     if (!lock.committed || lock.snapshot.val() !== token) return;
     await terminarRonda(winner, near, false);
   };
 
   const saltar = async () => {
-    const token = `skip|${Date.now()}|${Math.random()}`;
+    const token = `skip|${serverNow()}|${Math.random()}`;
     const lock = await ref().child('solvedBy').transaction((cur) => cur || token);
     if (!lock.committed || lock.snapshot.val() !== token) return;
     // Mismo criterio que al acabarse el tiempo: gana quien más se acercó (60%+
@@ -21725,7 +21742,7 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
     const t = chatText.trim();
     if (!t || !SID || gState !== 'playing') return;
     const me = users[myId] || {};
-    db.ref(`sessions/${SID}/emoji/chat`).push({ uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#8b5cf6', text: t, ts: Date.now() }).catch(() => {});
+    db.ref(`sessions/${SID}/emoji/chat`).push({ uid: myId, name: me.name || 'Anon', avatar: me.avatar || '👤', color: me.color || '#8b5cf6', text: t, ts: serverNow() }).catch(() => {});
     setChatText('');
   };
 
@@ -21746,7 +21763,7 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
     if (timeoutFiredRef.current === game.roundStartTime) return;
     // Verificación real contra roundStartTime: no revelar si de verdad todavía
     // no pasó el tiempo (evita disparos prematuros por relojes desfasados).
-    if ((Date.now() - game.roundStartTime) / 1000 < EMOJI_ROUND_SECONDS) return;
+    if ((serverNow() - game.roundStartTime) / 1000 < EMOJI_ROUND_SECONDS) return;
     timeoutFiredRef.current = game.roundStartTime;
     const best = emojiClosest(chat, currentItem.titulo);
     if (best) resolver({ uid: best.m.uid, name: best.m.name, avatar: best.m.avatar, color: best.m.color }, true);
@@ -22083,20 +22100,20 @@ function BachiController({ session, users, myId, isAdmin, SID, onClose }) {
   const spinTs = gState === 'spin' && game.spin ? game.spin.startTs : null;
   useEffect(() => {
     if (!spinTs) { spinLocal.current = null; return; }
-    spinLocal.current = Date.now();
+    spinLocal.current = serverNow();
     const iv = setInterval(() => setTick((n) => n + 1), BACHI_SPIN_MS);
     return () => clearInterval(iv);
   }, [spinTs]);
 
   const startRound = (letter) => {
-    const rid = 'r' + Date.now();
-    return ref().update({ gameState: 'playing', cur: rid, spin: null, ['rounds/' + rid]: { letter, startTs: Date.now() } });
+    const rid = 'r' + serverNow();
+    return ref().update({ gameState: 'playing', cur: rid, spin: null, ['rounds/' + rid]: { letter, startTs: serverNow() } });
   };
-  const startSpin = (uid) => ref().update({ gameState: 'spin', spin: { startTs: Date.now(), chooser: uid } });
+  const startSpin = (uid) => ref().update({ gameState: 'spin', spin: { startTs: serverNow(), chooser: uid } });
   const stopSpin = async () => {
     if (gState !== 'spin' || !game.spin) return;
-    const idx = Math.floor(Math.max(0, Date.now() - (spinLocal.current || Date.now())) / BACHI_SPIN_MS) % BACHI_LETTERS.length;
-    const token = `${myId}|${Date.now()}|${Math.random()}`;
+    const idx = Math.floor(Math.max(0, serverNow() - (spinLocal.current || serverNow())) / BACHI_SPIN_MS) % BACHI_LETTERS.length;
+    const token = `${myId}|${serverNow()}|${Math.random()}`;
     const lock = await ref().child('spin').transaction((cur) => (cur && !cur.lock ? Object.assign({}, cur, { lock: token }) : undefined));
     if (!lock.committed || !lock.snapshot.val() || lock.snapshot.val().lock !== token) return;
     await startRound(BACHI_LETTERS[idx]);
@@ -22277,7 +22294,7 @@ function BachiController({ session, users, myId, isAdmin, SID, onClose }) {
   /* ── Ruleta en marcha ── */
   const spin = gState === 'spin' && game.spin ? game.spin : null;
   const chooser = spin ? idOf(spin.chooser) : null;
-  const beat = spin ? Math.floor(Math.max(0, Date.now() - (spinLocal.current || Date.now())) / BACHI_SPIN_MS) : 0;
+  const beat = spin ? Math.floor(Math.max(0, serverNow() - (spinLocal.current || serverNow())) / BACHI_SPIN_MS) : 0;
   const spinPanel = spin ? h('div', { style: Object.assign({}, card, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: 20, textAlign: 'center' }) },
     h('div', { style: { fontSize: 44 } }, '🤫'),
     h('div', { style: { fontFamily: F, fontWeight: 900, fontSize: 22, color: BACHI_DARK, textTransform: 'uppercase', letterSpacing: '.05em' } }, 'El abecedario va corriendo…'),
@@ -22729,7 +22746,7 @@ function LoginScreen({ onSignedIn }) {
         }
         // Sin correo real: Firebase Auth igual exige un email, así que usamos
         // uno interno invisible (no se muestra ni se usa para enviar nada).
-        const authEmail = trimmedEmail || `${slugifyApodo(trimmedApodo)}.${Date.now().toString(36)}${Math.floor(Math.random() * 10000)}@${INTERNAL_EMAIL_DOMAIN}`;
+        const authEmail = trimmedEmail || `${slugifyApodo(trimmedApodo)}.${serverNow().toString(36)}${Math.floor(Math.random() * 10000)}@${INTERNAL_EMAIL_DOMAIN}`;
         // Creamos la cuenta PRIMERO: así las escrituras a la base de datos van
         // autenticadas (las reglas de Firebase exigen auth != null para escribir;
         // reservar el apodo antes de esto daba permission_denied).
@@ -23114,8 +23131,8 @@ class Component extends React.Component {
       const data = snap.val() || {};
       const myFb = this.uid ? data[this.uid] : null;
       if (!myFb && !this.screenMode && this._presenceReady && this._connected &&
-          Date.now() - (this._lastPresenceHeal || 0) > 3000) {
-        this._lastPresenceHeal = Date.now();
+          serverNow() - (this._lastPresenceHeal || 0) > 3000) {
+        this._lastPresenceHeal = serverNow();
         this._registerPresence('registro borrado');
       }
       const others = Object.entries(data)
@@ -23242,7 +23259,7 @@ class Component extends React.Component {
         let maxTs = 0, maxRid = null;
         tsList.forEach((ts) => { const n = Number(ts); if (n > maxTs) { maxTs = n; maxRid = byTs[ts]; } });
         if (!this._reacLastTs[uid]) { this._reacLastTs[uid] = maxTs; return; }
-        if (maxTs > this._reacLastTs[uid] && Date.now() - maxTs < 6000) {
+        if (maxTs > this._reacLastTs[uid] && serverNow() - maxTs < 6000) {
           popQueue.push({ uid, rid: maxRid, ts: maxTs });
           this._reacLastTs[uid] = maxTs;
         } else if (maxTs > this._reacLastTs[uid]) {
@@ -23588,7 +23605,7 @@ class Component extends React.Component {
       this._raf = null;
       this.setState((s) => ({ chars: s.chars.map((c) => c.id === 'me' ? { ...c, x: this._pending.x, y: this._pending.y } : c) }));
       // Throttle FB writes a ~120ms.
-      const now = Date.now();
+      const now = serverNow();
       if (!this._lastFbWrite || now - this._lastFbWrite > 120) {
         this._lastFbWrite = now;
         this._saveMe({ x: this._pending.x, y: this._pending.y, room: this.state.currentRoom });
@@ -23653,7 +23670,7 @@ class Component extends React.Component {
     if (this._pointers && e) this._pointers.delete(e.pointerId);
     if (!this._pointers || this._pointers.size < 2) this._pinchStart = null;
     if (this.state.panning) { this.setState({ panning: false }); return; }
-    if (this.state.dragging) { if (this._dragged) this._dragEnd = Date.now(); this._dragged = false; this.setState({ dragging: false }); }
+    if (this.state.dragging) { if (this._dragged) this._dragEnd = serverNow(); this._dragged = false; this.setState({ dragging: false }); }
   };
   zoomBy = (factor) => this.setState((s) => ({ userScale: Math.max(0.5, Math.min(2.5, s.userScale * factor)) }));
   zoomReset = () => this.setState({ userScale: 1, pan: { x: 0, y: 0 } });
@@ -23663,11 +23680,11 @@ class Component extends React.Component {
       const { x, y } = this.s2t((e.clientX - r.left) / sc, (e.clientY - r.top) / sc);
       const tx = this.clamp(Math.round(x), 0, this.COLS - 1), ty = this.clamp(Math.round(y), 0, this.ROWS - 1);
       const type = this.state.placeMode;
-      this.setFurn((list) => [...list, { id: 'f' + Date.now(), type, x: tx, y: ty, dir: 0 }]);
+      this.setFurn((list) => [...list, { id: 'f' + serverNow(), type, x: tx, y: ty, dir: 0 }]);
     }
   };
   onCharClick = (id) => {
-    if (id === 'me' && this._dragEnd && Date.now() - this._dragEnd < 300) return;
+    if (id === 'me' && this._dragEnd && serverNow() - this._dragEnd < 300) return;
     this.setState((s) => ({ selFurn: null, selectedId: s.selectedId === id ? null : id }));
   };
   saveStatus = (status, mood) => {
@@ -23724,7 +23741,7 @@ class Component extends React.Component {
     if (this.uid && this.SID && window.db) {
       const map = { '❤️': 'heart', '🙏': 'pray', '👍': 'thumbs', '😊': 'smile', '😢': 'cry', '🎉': 'party' };
       const rid = map[emoji] || 'heart';
-      window.db.ref(`sessions/${this.SID}/reactions/${this.uid}/${Date.now()}`).set(rid).catch(() => {});
+      window.db.ref(`sessions/${this.SID}/reactions/${this.uid}/${serverNow()}`).set(rid).catch(() => {});
     }
   };
   _popReactions = (items) => {
@@ -24349,7 +24366,7 @@ class Component extends React.Component {
           type: (extra && extra.type) || 'text',
           imageData: (extra && extra.imageData) || null,
           time: new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }),
-          ts: Date.now()
+          ts: serverNow()
         };
         db.ref(`sessions/${this.SID}/messages`).push(payload).catch(() => {});
       },
@@ -24449,22 +24466,22 @@ class Component extends React.Component {
       uids.forEach((uid, i) => { queueObj[i] = uid; });
       db.ref(`sessions/${this.SID}`).update({
         phase: 'confra',
-        confra: { active: true, queue: queueObj, currentIdx: 0, startTime: Date.now() }
+        confra: { active: true, queue: queueObj, currentIdx: 0, startTime: serverNow() }
       });
     } else if (key === 'repaso') {
       db.ref(`sessions/${this.SID}`).update({
         phase: 'repaso',
-        repaso: { active: true, startTime: Date.now() }
+        repaso: { active: true, startTime: serverNow() }
       });
     } else if (key === 'juegos') {
       db.ref(`sessions/${this.SID}`).update({
         phase: 'juegos',
-        juegos: { active: true, startTime: Date.now() }
+        juegos: { active: true, startTime: serverNow() }
       });
     } else if (key === 'mision') {
-      db.ref(`sessions/${this.SID}`).update({ phase: 'mision', mision: { active: true, startTime: Date.now(), mode: 'projects' } });
+      db.ref(`sessions/${this.SID}`).update({ phase: 'mision', mision: { active: true, startTime: serverNow(), mode: 'projects' } });
     } else if (key === 'templo') {
-      db.ref(`sessions/${this.SID}`).update({ phase: 'templo', templo: { active: true, startTime: Date.now() } });
+      db.ref(`sessions/${this.SID}`).update({ phase: 'templo', templo: { active: true, startTime: serverNow() } });
     }
   };
   _endRoomActivity = (key) => {
@@ -24819,14 +24836,14 @@ class Component extends React.Component {
       // AdminPanel global (botón 👑 flotante) — solo admin.
       !screen && this.isAdmin ? h(AdminPanel, {
         session: st.session || {}, users: this._usersDict(),
-        onStartConfra: (us) => { const queueObj = {}; us.map(([uid]) => uid).sort(() => Math.random() - .5).forEach((u, i) => { queueObj[i] = u; }); db.ref(`sessions/${this.SID}`).update({ phase: 'confra', confra: { active: true, queue: queueObj, currentIdx: 0, startTime: Date.now() } }); },
+        onStartConfra: (us) => { const queueObj = {}; us.map(([uid]) => uid).sort(() => Math.random() - .5).forEach((u, i) => { queueObj[i] = u; }); db.ref(`sessions/${this.SID}`).update({ phase: 'confra', confra: { active: true, queue: queueObj, currentIdx: 0, startTime: serverNow() } }); },
         onNextSpeaker: this._nextConfraSpeaker,
         onEndConfra: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', confra: null }),
         onStartRepaso: () => {
           // Reset del chat y reacciones al abrir Repaso (sala limpia).
           db.ref(`sessions/${this.SID}/messages`).remove().catch(() => {});
           db.ref(`sessions/${this.SID}/chatReactions`).remove().catch(() => {});
-          db.ref(`sessions/${this.SID}`).update({ phase: 'repaso', repaso: { active: true, startTime: Date.now() } });
+          db.ref(`sessions/${this.SID}`).update({ phase: 'repaso', repaso: { active: true, startTime: serverNow() } });
         },
         onEndRepaso: () => {
           db.ref(`sessions/${this.SID}/messages`).remove().catch(() => {});
@@ -24840,12 +24857,12 @@ class Component extends React.Component {
         // Activar juegos solo baja la baranda del rincón (fase 'juegos',
         // listOpen:false) — todavía no muestra la lista de juegos a nadie,
         // así el admin puede ver cómo la gente camina hacia la zona.
-        onStartJuegos: () => db.ref(`sessions/${this.SID}`).update({ phase: 'juegos', juegos: { active: true, startTime: Date.now(), listOpen: false } }),
+        onStartJuegos: () => db.ref(`sessions/${this.SID}`).update({ phase: 'juegos', juegos: { active: true, startTime: serverNow(), listOpen: false } }),
         onOpenJuegosList: () => db.ref(`sessions/${this.SID}/juegos`).update({ listOpen: true }),
         onEndJuegos: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', juegos: null }),
-        onStartMision: (us, mode) => db.ref(`sessions/${this.SID}`).update({ phase: 'mision', mision: { active: true, mode: mode || 'projects', startTime: Date.now() } }),
+        onStartMision: (us, mode) => db.ref(`sessions/${this.SID}`).update({ phase: 'mision', mision: { active: true, mode: mode || 'projects', startTime: serverNow() } }),
         onEndMision: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', mision: null }),
-        onStartTemplo: () => db.ref(`sessions/${this.SID}`).update({ phase: 'templo', templo: { active: true, startTime: Date.now() }, survey: { active: true } }),
+        onStartTemplo: () => db.ref(`sessions/${this.SID}`).update({ phase: 'templo', templo: { active: true, startTime: serverNow() }, survey: { active: true } }),
         onEndTemplo: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', templo: null, survey: null }),
         onOpenStats: () => this.setState({ activity: 'admin-stats' }),
         onToggleWordCloud: this._toggleWordCloud,
@@ -24859,8 +24876,8 @@ class Component extends React.Component {
         onToggleVoiceAllowed: () => db.ref(`sessions/${this.SID}/voiceAllowed`).set(!st.session?.voiceAllowed)
       }) : null,
       // Menús auxiliares (admin)
-      !screen && st.activity === 'presenta-menu' ? h(PresentationMenu, { onClose: this.closeActivity, onSelect: (id) => { db.ref(`sessions/${this.SID}/presentation`).set({ id, active: true, slide: 0, startTime: Date.now(), by: this.uid || null }); this.setState({ activity: 'presenta' }); } }) : null,
-      !screen && st.activity === 'videos-menu' ? h(VideoMenu, { onClose: this.closeActivity, onSelect: (id) => { const v = VIDEOS.find((x) => x.id === id); db.ref(`sessions/${this.SID}/video`).set({ catalogId: id, videoId: v?.youtubeId || null, active: true, state: 'playing', position: 0, updatedAt: Date.now() }); this.setState({ activity: 'videos' }); } }) : null,
+      !screen && st.activity === 'presenta-menu' ? h(PresentationMenu, { onClose: this.closeActivity, onSelect: (id) => { db.ref(`sessions/${this.SID}/presentation`).set({ id, active: true, slide: 0, startTime: serverNow(), by: this.uid || null }); this.setState({ activity: 'presenta' }); } }) : null,
+      !screen && st.activity === 'videos-menu' ? h(VideoMenu, { onClose: this.closeActivity, onSelect: (id) => { const v = VIDEOS.find((x) => x.id === id); db.ref(`sessions/${this.SID}/video`).set({ catalogId: id, videoId: v?.youtubeId || null, active: true, state: 'playing', position: 0, updatedAt: serverNow() }); this.setState({ activity: 'videos' }); } }) : null,
       !screen && st.activity === 'download' ? h(DataDownloadModal, Object.assign({}, this._commonProps(), { onClose: this.closeActivity })) : null,
       !screen && st.activity === 'survey-results' ? h(AdminSurveyModal, Object.assign({}, this._commonProps(), { responses: st.surveyResponses || {}, onClose: this.closeActivity })) : null,
       !screen && st.activity === 'admin-stats' ? h(AdminStatsModal, Object.assign({}, this._commonProps(), { onClose: this.closeActivity })) : null,
