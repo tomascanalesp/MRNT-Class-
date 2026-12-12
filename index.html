@@ -126,7 +126,7 @@ const APP_VERSION = '2026-06-27-sala3d-v15';
 // Número de versión de la app: SUBIRLO al agregar un juego o actividad nueva.
 // Al iniciar un juego el admin lo anota en sessions/<SID>/build y quien tenga
 // la página vieja abierta (número menor) se recarga sola, una vez.
-const APP_BUILD = 3;
+const APP_BUILD = 4;
 function mrntCheckBuild(build) {
   if (!(build > APP_BUILD)) return;
   try {
@@ -14972,6 +14972,7 @@ function KahootController({
       },
       onCreateNew: () => setShowSetup(true),
       onStartTabu: async () => {
+        await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
         await db.ref(`sessions/${SID}/tabu`).set({
           active: true,
           gameState: 'idle',
@@ -14979,6 +14980,7 @@ function KahootController({
         });
       },
       onStartQuienSoy: async () => {
+        await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
         await db.ref(`sessions/${SID}/quiensoy`).set({
           active: true,
           gameState: 'idle',
@@ -15252,668 +15254,398 @@ const saveGameHistory = (SID, scores, users) => {
   })));
 };
 
+/* ── Niveles de dificultad compartidos (Pictonary, Emoji, Tabú, Quién soy) ── */
+const NIVELES = ['Fácil', 'Mediano', 'Difícil', 'Muy difícil'];
+const NIVEL_COLORS = { 'Fácil': '#15803d', 'Mediano': '#c2410c', 'Difícil': '#dc2626', 'Muy difícil': '#7e22ce' };
+// Elige al azar dentro del nivel elegido por el admin ('todos' = cualquiera),
+// evitando repetir los últimos nombres de `avoid`.
+function pickByNivel(list, nivel, avoid, key = 'nombre') {
+  const byNivel = !nivel || nivel === 'todos' ? list : list.filter(x => x.dificultad === nivel);
+  const base = byNivel.length ? byNivel : list;
+  const skip = new Set(avoid || []);
+  const pool = base.filter(x => !skip.has(x[key]));
+  const src = pool.length ? pool : base;
+  return src[Math.floor(Math.random() * src.length)];
+}
+// Botones para que el admin elija el nivel de las cartas (se guarda en la sesión).
+function NivelSelector({ value, onChange, accent = '#0a0e2e' }) {
+  const cur = value || 'todos';
+  const opts = [['todos', 'Todos'], ...NIVELES.map(n => [n, n])];
+  return React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', alignItems: 'center' } },
+    React.createElement('span', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 800, fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.08em' } }, 'Nivel:'),
+    opts.map(([v, label]) => {
+      const on = cur === v;
+      const col = NIVEL_COLORS[v] || accent;
+      return React.createElement('button', { key: v, onClick: () => onChange(v), style: { padding: '6px 11px', borderRadius: 999, cursor: 'pointer', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 800, fontSize: 12, textTransform: 'uppercase', letterSpacing: '.04em', border: `2px solid ${col}`, background: on ? col : 'transparent', color: on ? '#fff' : col } }, label);
+    }));
+}
+
 /* ── TABU_CARDS  (13947-14239) ── */
-const TABU_CARDS = [{
-  tipo: 'Personaje',
-  nombre: 'Adán',
-  prohibidas: ['Eva', 'jardín', 'costilla', 'manzana', 'primer hombre', 'Edén']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Eva',
-  prohibidas: ['Adán', 'serpiente', 'fruto', 'costilla', 'primera mujer', 'Edén']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Noé',
-  prohibidas: ['arca', 'diluvio', 'animales', 'paloma', 'arcoíris', 'lluvia']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Abraham',
-  prohibidas: ['Isaac', 'sacrificio', 'padre', 'fe', 'Sara', 'descendencia']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Sara',
-  prohibidas: ['Abraham', 'Isaac', 'vieja', 'risa', 'estéril', 'anciana']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Isaac',
-  prohibidas: ['Abraham', 'sacrificio', 'altar', 'Rebeca', 'Jacob', 'monte']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Jacob',
-  prohibidas: ['Esaú', 'escalera', 'ángel', 'lentejas', '12 tribus', 'Israel']
-}, {
-  tipo: 'Personaje',
-  nombre: 'José',
-  prohibidas: ['túnica', 'sueños', 'Egipto', 'hermanos', 'pozo', 'faraón']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Moisés',
-  prohibidas: ['Egipto', 'Mar Rojo', 'mandamientos', 'vara', 'zarza', 'faraón']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Aarón',
-  prohibidas: ['Moisés', 'sumo sacerdote', 'vara', 'becerro', 'hermano', 'Sinaí']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Josué',
-  prohibidas: ['Jericó', 'muralla', 'trompetas', 'tierra prometida', 'Moisés', 'sol']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Sansón',
-  prohibidas: ['fuerza', 'cabello', 'Dalila', 'filisteos', 'columnas', 'león']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Dalila',
-  prohibidas: ['Sansón', 'cabello', 'traición', 'filisteos', 'tijeras', 'dormido']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Rut',
-  prohibidas: ['Noemí', 'Booz', 'moabita', 'espigas', 'viuda', 'suegra']
-}, {
-  tipo: 'Personaje',
-  nombre: 'David',
-  prohibidas: ['Goliat', 'rey', 'Saúl', 'arpa', 'salmos', 'honda']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Goliat',
-  prohibidas: ['David', 'gigante', 'filisteo', 'piedra', 'honda', 'Israel']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Salomón',
-  prohibidas: ['sabiduría', 'templo', 'rey', 'David', 'Proverbios', 'reina']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Elías',
-  prohibidas: ['carro de fuego', 'Baal', 'altar', 'profeta', 'cuervos', 'Jezabel']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Eliseo',
-  prohibidas: ['Elías', 'manto', 'milagros', 'profeta', 'Naamán', 'osos']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Daniel',
-  prohibidas: ['leones', 'foso', 'Babilonia', 'sueños', 'Nabucodonosor', 'oración']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Jonás',
-  prohibidas: ['ballena', 'pez', 'Nínive', 'tormenta', 'barco', 'huida']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Job',
-  prohibidas: ['paciencia', 'sufrimiento', 'pruebas', 'llagas', 'riqueza', 'Satanás']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Ester',
-  prohibidas: ['reina', 'Asuero', 'Mardoqueo', 'judíos', 'Persia', 'banquete']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Caín',
-  prohibidas: ['Abel', 'hermano', 'asesinato', 'primer', 'ofrenda', 'tierra']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Abel',
-  prohibidas: ['Caín', 'hermano', 'muerto', 'pastor', 'ofrenda', 'sangre']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Rebeca',
-  prohibidas: ['Isaac', 'pozo', 'camellos', 'Jacob', 'Esaú', 'agua']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Débora',
-  prohibidas: ['jueza', 'profetisa', 'Barac', 'palmera', 'canción', 'batalla']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Juan el Bautista',
-  prohibidas: ['bautismo', 'Jordán', 'desierto', 'langostas', 'miel', 'Jesús']
-}, {
-  tipo: 'Personaje',
-  nombre: 'María (madre de Jesús)',
-  prohibidas: ['Jesús', 'Nazaret', 'virgen', 'ángel', 'pesebre', 'José']
-}, {
-  tipo: 'Personaje',
-  nombre: 'José (esposo de María)',
-  prohibidas: ['María', 'Jesús', 'carpintero', 'Belén', 'sueño', 'Nazaret']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Pedro',
-  prohibidas: ['pescador', 'negar', 'gallo', 'llaves', 'Roca', 'Jesús']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Pablo',
-  prohibidas: ['Damasco', 'cartas', 'apóstol', 'Saulo', 'gentiles', 'conversión']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Judas Iscariote',
-  prohibidas: ['traición', '30 monedas', 'beso', 'suicidio', 'plata', 'discípulo']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Tomás',
-  prohibidas: ['dudar', 'heridas', 'dedos', 'resurrección', 'creer', 'discípulo']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Mateo',
-  prohibidas: ['cobrador', 'impuestos', 'evangelio', 'publicano', 'discípulo', 'dinero']
-}, {
-  tipo: 'Personaje',
-  nombre: 'María Magdalena',
-  prohibidas: ['demonios', 'tumba', 'resurrección', 'jardinero', 'llorar', 'Jesús']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Lázaro',
-  prohibidas: ['resucitado', 'muerto', 'tumba', 'Marta', 'María', 'cuatro días']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Zaqueo',
-  prohibidas: ['árbol', 'bajito', 'publicano', 'Jericó', 'sicómoro', 'impuestos']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Nicodemo',
-  prohibidas: ['noche', 'nacer de nuevo', 'fariseo', 'Jesús', 'espíritu', 'viento']
-}, {
-  tipo: 'Personaje',
-  nombre: 'Esteban',
-  prohibidas: ['mártir', 'apedreado', 'primer', 'diácono', 'cielo', 'perdón']
-}, {
-  tipo: 'Historia',
-  nombre: 'El Arca de Noé',
-  prohibidas: ['diluvio', 'animales', 'lluvia', 'paloma', 'barco', 'arcoíris']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Torre de Babel',
-  prohibidas: ['idiomas', 'confusión', 'torre', 'cielo', 'lenguas', 'construcción']
-}, {
-  tipo: 'Historia',
-  nombre: 'Sodoma y Gomorra',
-  prohibidas: ['Lot', 'sal', 'fuego', 'destrucción', 'ángeles', 'esposa']
-}, {
-  tipo: 'Historia',
-  nombre: 'El Sacrificio de Isaac',
-  prohibidas: ['Abraham', 'altar', 'cuchillo', 'carnero', 'monte', 'obediencia']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Zarza Ardiente',
-  prohibidas: ['Moisés', 'fuego', 'arbusto', 'sandalias', 'Dios', 'santo']
-}, {
-  tipo: 'Historia',
-  nombre: 'Las Diez Plagas',
-  prohibidas: ['Egipto', 'Moisés', 'faraón', 'primogénitos', 'sangre', 'ranas']
-}, {
-  tipo: 'Historia',
-  nombre: 'Cruce del Mar Rojo',
-  prohibidas: ['Moisés', 'Egipto', 'agua', 'Israel', 'vara', 'seco']
-}, {
-  tipo: 'Historia',
-  nombre: 'Los Diez Mandamientos',
-  prohibidas: ['Moisés', 'Sinaí', 'tablas', 'piedra', 'ley', 'Dios']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Caída de Jericó',
-  prohibidas: ['muralla', 'Josué', 'trompetas', 'siete días', 'vueltas', 'Rahab']
-}, {
-  tipo: 'Historia',
-  nombre: 'David y Goliat',
-  prohibidas: ['gigante', 'honda', 'piedra', 'filisteo', 'pastor', 'frente']
-}, {
-  tipo: 'Historia',
-  nombre: 'Daniel en el Foso',
-  prohibidas: ['leones', 'Daniel', 'rey', 'oración', 'Babilonia', 'noche']
-}, {
-  tipo: 'Historia',
-  nombre: 'Jonás y el Gran Pez',
-  prohibidas: ['ballena', 'pez', 'Nínive', 'tormenta', 'tres días', 'huida']
-}, {
-  tipo: 'Historia',
-  nombre: 'El Nacimiento de Jesús',
-  prohibidas: ['Belén', 'pesebre', 'María', 'establo', 'estrella', 'pastores']
-}, {
-  tipo: 'Historia',
-  nombre: 'Las Bodas de Caná',
-  prohibidas: ['agua', 'vino', 'milagro', 'María', 'tinajas', 'boda']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Multiplicación de los Panes',
-  prohibidas: ['cinco mil', 'panes', 'peces', 'niño', 'cestas', 'Jesús']
-}, {
-  tipo: 'Historia',
-  nombre: 'Jesús camina sobre el agua',
-  prohibidas: ['Pedro', 'mar', 'tormenta', 'barca', 'hundir', 'fe']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Última Cena',
-  prohibidas: ['pan', 'vino', 'discípulos', 'traición', 'Pascua', 'cuerpo']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Crucifixión',
-  prohibidas: ['cruz', 'clavos', 'Calvario', 'Gólgota', 'espinas', 'muerte']
-}, {
-  tipo: 'Historia',
-  nombre: 'La Resurrección',
-  prohibidas: ['tumba', 'tercer día', 'piedra', 'ángeles', 'vacía', 'María']
-}, {
-  tipo: 'Historia',
-  nombre: 'Pentecostés',
-  prohibidas: ['Espíritu Santo', 'lenguas', 'fuego', 'apóstoles', 'viento', 'Pedro']
-}, {
-  tipo: 'Historia',
-  nombre: 'Camino a Emaús',
-  prohibidas: ['discípulos', 'Jesús', 'pan', 'reconocer', 'camino', 'resurrección']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Jardín del Edén',
-  prohibidas: ['Adán', 'Eva', 'árbol', 'serpiente', 'paraíso', 'manzana']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Belén',
-  prohibidas: ['Jesús', 'pesebre', 'nacimiento', 'David', 'estrella', 'establo']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Nazaret',
-  prohibidas: ['Jesús', 'María', 'infancia', 'carpintero', 'Galilea', 'niño']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Jerusalén',
-  prohibidas: ['templo', 'David', 'capital', 'santa', 'muro', 'Israel']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Monte Sinaí',
-  prohibidas: ['Moisés', 'tablas', 'mandamientos', 'Dios', 'nube', 'ley']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Río Jordán',
-  prohibidas: ['bautismo', 'Juan', 'Jesús', 'agua', 'cruzar', 'Israel']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Mar de Galilea',
-  prohibidas: ['Jesús', 'pesca', 'Pedro', 'tormenta', 'discípulos', 'agua']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Getsemaní',
-  prohibidas: ['huerto', 'oración', 'Judas', 'traición', 'olivos', 'Jesús']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Gólgota',
-  prohibidas: ['cruz', 'crucifixión', 'calavera', 'Jesús', 'muerte', 'clavos']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Babilonia',
-  prohibidas: ['Daniel', 'Nabucodonosor', 'exilio', 'torre', 'cautiverio', 'rey']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Egipto',
-  prohibidas: ['faraón', 'Moisés', 'plagas', 'pirámides', 'esclavos', 'Nilo']
-}, {
-  tipo: 'Lugar',
-  nombre: 'Nínive',
-  prohibidas: ['Jonás', 'arrepentimiento', 'asiria', 'ciudad', '40 días', 'pez']
-}];
+const TABU_CARDS = [
+  { tipo: 'Personaje', nombre: 'Adán', dificultad: 'Fácil', prohibidas: ['Eva', 'jardín', 'costilla', 'manzana', 'primer hombre', 'Edén'] },
+  { tipo: 'Personaje', nombre: 'Eva', dificultad: 'Fácil', prohibidas: ['Adán', 'serpiente', 'fruto', 'costilla', 'primera mujer', 'Edén'] },
+  { tipo: 'Personaje', nombre: 'Noé', dificultad: 'Fácil', prohibidas: ['arca', 'diluvio', 'animales', 'paloma', 'arcoíris', 'lluvia'] },
+  { tipo: 'Personaje', nombre: 'Abraham', dificultad: 'Fácil', prohibidas: ['Isaac', 'sacrificio', 'padre', 'fe', 'Sara', 'descendencia'] },
+  { tipo: 'Personaje', nombre: 'Sara', dificultad: 'Mediano', prohibidas: ['Abraham', 'Isaac', 'vieja', 'risa', 'estéril', 'anciana'] },
+  { tipo: 'Personaje', nombre: 'Isaac', dificultad: 'Mediano', prohibidas: ['Abraham', 'sacrificio', 'altar', 'Rebeca', 'Jacob', 'monte'] },
+  { tipo: 'Personaje', nombre: 'Jacob', dificultad: 'Mediano', prohibidas: ['Esaú', 'escalera', 'ángel', 'lentejas', '12 tribus', 'Israel'] },
+  { tipo: 'Personaje', nombre: 'José', dificultad: 'Fácil', prohibidas: ['túnica', 'sueños', 'Egipto', 'hermanos', 'pozo', 'faraón'] },
+  { tipo: 'Personaje', nombre: 'Moisés', dificultad: 'Fácil', prohibidas: ['Egipto', 'Mar Rojo', 'mandamientos', 'vara', 'zarza', 'faraón'] },
+  { tipo: 'Personaje', nombre: 'Aarón', dificultad: 'Mediano', prohibidas: ['Moisés', 'sumo sacerdote', 'vara', 'becerro', 'hermano', 'Sinaí'] },
+  { tipo: 'Personaje', nombre: 'Josué', dificultad: 'Mediano', prohibidas: ['Jericó', 'muralla', 'trompetas', 'tierra prometida', 'Moisés', 'sol'] },
+  { tipo: 'Personaje', nombre: 'Sansón', dificultad: 'Fácil', prohibidas: ['fuerza', 'cabello', 'Dalila', 'filisteos', 'columnas', 'león'] },
+  { tipo: 'Personaje', nombre: 'Dalila', dificultad: 'Mediano', prohibidas: ['Sansón', 'cabello', 'traición', 'filisteos', 'tijeras', 'dormido'] },
+  { tipo: 'Personaje', nombre: 'Rut', dificultad: 'Mediano', prohibidas: ['Noemí', 'Booz', 'moabita', 'espigas', 'viuda', 'suegra'] },
+  { tipo: 'Personaje', nombre: 'David', dificultad: 'Fácil', prohibidas: ['Goliat', 'rey', 'Saúl', 'arpa', 'salmos', 'honda'] },
+  { tipo: 'Personaje', nombre: 'Goliat', dificultad: 'Fácil', prohibidas: ['David', 'gigante', 'filisteo', 'piedra', 'honda', 'Israel'] },
+  { tipo: 'Personaje', nombre: 'Salomón', dificultad: 'Fácil', prohibidas: ['sabiduría', 'templo', 'rey', 'David', 'Proverbios', 'reina'] },
+  { tipo: 'Personaje', nombre: 'Elías', dificultad: 'Mediano', prohibidas: ['carro de fuego', 'Baal', 'altar', 'profeta', 'cuervos', 'Jezabel'] },
+  { tipo: 'Personaje', nombre: 'Eliseo', dificultad: 'Mediano', prohibidas: ['Elías', 'manto', 'milagros', 'profeta', 'Naamán', 'osos'] },
+  { tipo: 'Personaje', nombre: 'Daniel', dificultad: 'Fácil', prohibidas: ['leones', 'foso', 'Babilonia', 'sueños', 'Nabucodonosor', 'oración'] },
+  { tipo: 'Personaje', nombre: 'Jonás', dificultad: 'Fácil', prohibidas: ['ballena', 'pez', 'Nínive', 'tormenta', 'barco', 'huida'] },
+  { tipo: 'Personaje', nombre: 'Job', dificultad: 'Mediano', prohibidas: ['paciencia', 'sufrimiento', 'pruebas', 'llagas', 'riqueza', 'Satanás'] },
+  { tipo: 'Personaje', nombre: 'Ester', dificultad: 'Mediano', prohibidas: ['reina', 'Asuero', 'Mardoqueo', 'judíos', 'Persia', 'banquete'] },
+  { tipo: 'Personaje', nombre: 'Caín', dificultad: 'Mediano', prohibidas: ['Abel', 'hermano', 'asesinato', 'primer', 'ofrenda', 'tierra'] },
+  { tipo: 'Personaje', nombre: 'Abel', dificultad: 'Mediano', prohibidas: ['Caín', 'hermano', 'muerto', 'pastor', 'ofrenda', 'sangre'] },
+  { tipo: 'Personaje', nombre: 'Rebeca', dificultad: 'Difícil', prohibidas: ['Isaac', 'pozo', 'camellos', 'Jacob', 'Esaú', 'agua'] },
+  { tipo: 'Personaje', nombre: 'Débora', dificultad: 'Difícil', prohibidas: ['jueza', 'profetisa', 'Barac', 'palmera', 'canción', 'batalla'] },
+  { tipo: 'Personaje', nombre: 'Juan el Bautista', dificultad: 'Fácil', prohibidas: ['bautismo', 'Jordán', 'desierto', 'langostas', 'miel', 'Jesús'] },
+  { tipo: 'Personaje', nombre: 'María (madre de Jesús)', dificultad: 'Fácil', prohibidas: ['Jesús', 'Nazaret', 'virgen', 'ángel', 'pesebre', 'José'] },
+  { tipo: 'Personaje', nombre: 'José (esposo de María)', dificultad: 'Mediano', prohibidas: ['María', 'Jesús', 'carpintero', 'Belén', 'sueño', 'Nazaret'] },
+  { tipo: 'Personaje', nombre: 'Pedro', dificultad: 'Fácil', prohibidas: ['pescador', 'negar', 'gallo', 'llaves', 'Roca', 'Jesús'] },
+  { tipo: 'Personaje', nombre: 'Pablo', dificultad: 'Fácil', prohibidas: ['Damasco', 'cartas', 'apóstol', 'Saulo', 'gentiles', 'conversión'] },
+  { tipo: 'Personaje', nombre: 'Judas Iscariote', dificultad: 'Fácil', prohibidas: ['traición', '30 monedas', 'beso', 'suicidio', 'plata', 'discípulo'] },
+  { tipo: 'Personaje', nombre: 'Tomás', dificultad: 'Mediano', prohibidas: ['dudar', 'heridas', 'dedos', 'resurrección', 'creer', 'discípulo'] },
+  { tipo: 'Personaje', nombre: 'Mateo', dificultad: 'Mediano', prohibidas: ['cobrador', 'impuestos', 'evangelio', 'publicano', 'discípulo', 'dinero'] },
+  { tipo: 'Personaje', nombre: 'María Magdalena', dificultad: 'Mediano', prohibidas: ['demonios', 'tumba', 'resurrección', 'jardinero', 'llorar', 'Jesús'] },
+  { tipo: 'Personaje', nombre: 'Lázaro', dificultad: 'Mediano', prohibidas: ['resucitado', 'muerto', 'tumba', 'Marta', 'María', 'cuatro días'] },
+  { tipo: 'Personaje', nombre: 'Zaqueo', dificultad: 'Mediano', prohibidas: ['árbol', 'bajito', 'publicano', 'Jericó', 'sicómoro', 'impuestos'] },
+  { tipo: 'Personaje', nombre: 'Nicodemo', dificultad: 'Difícil', prohibidas: ['noche', 'nacer de nuevo', 'fariseo', 'Jesús', 'espíritu', 'viento'] },
+  { tipo: 'Personaje', nombre: 'Esteban', dificultad: 'Difícil', prohibidas: ['mártir', 'apedreado', 'primer', 'diácono', 'cielo', 'perdón'] },
+  { tipo: 'Historia', nombre: 'El Arca de Noé', dificultad: 'Fácil', prohibidas: ['diluvio', 'animales', 'lluvia', 'paloma', 'barco', 'arcoíris'] },
+  { tipo: 'Historia', nombre: 'La Torre de Babel', dificultad: 'Mediano', prohibidas: ['idiomas', 'confusión', 'torre', 'cielo', 'lenguas', 'construcción'] },
+  { tipo: 'Historia', nombre: 'Sodoma y Gomorra', dificultad: 'Mediano', prohibidas: ['Lot', 'sal', 'fuego', 'destrucción', 'ángeles', 'esposa'] },
+  { tipo: 'Historia', nombre: 'El Sacrificio de Isaac', dificultad: 'Mediano', prohibidas: ['Abraham', 'altar', 'cuchillo', 'carnero', 'monte', 'obediencia'] },
+  { tipo: 'Historia', nombre: 'La Zarza Ardiente', dificultad: 'Fácil', prohibidas: ['Moisés', 'fuego', 'arbusto', 'sandalias', 'Dios', 'santo'] },
+  { tipo: 'Historia', nombre: 'Las Diez Plagas', dificultad: 'Fácil', prohibidas: ['Egipto', 'Moisés', 'faraón', 'primogénitos', 'sangre', 'ranas'] },
+  { tipo: 'Historia', nombre: 'Cruce del Mar Rojo', dificultad: 'Fácil', prohibidas: ['Moisés', 'Egipto', 'agua', 'Israel', 'vara', 'seco'] },
+  { tipo: 'Historia', nombre: 'Los Diez Mandamientos', dificultad: 'Fácil', prohibidas: ['Moisés', 'Sinaí', 'tablas', 'piedra', 'ley', 'Dios'] },
+  { tipo: 'Historia', nombre: 'La Caída de Jericó', dificultad: 'Mediano', prohibidas: ['muralla', 'Josué', 'trompetas', 'siete días', 'vueltas', 'Rahab'] },
+  { tipo: 'Historia', nombre: 'David y Goliat', dificultad: 'Fácil', prohibidas: ['gigante', 'honda', 'piedra', 'filisteo', 'pastor', 'frente'] },
+  { tipo: 'Historia', nombre: 'Daniel en el Foso', dificultad: 'Fácil', prohibidas: ['leones', 'Daniel', 'rey', 'oración', 'Babilonia', 'noche'] },
+  { tipo: 'Historia', nombre: 'Jonás y el Gran Pez', dificultad: 'Fácil', prohibidas: ['ballena', 'pez', 'Nínive', 'tormenta', 'tres días', 'huida'] },
+  { tipo: 'Historia', nombre: 'El Nacimiento de Jesús', dificultad: 'Fácil', prohibidas: ['Belén', 'pesebre', 'María', 'establo', 'estrella', 'pastores'] },
+  { tipo: 'Historia', nombre: 'Las Bodas de Caná', dificultad: 'Mediano', prohibidas: ['agua', 'vino', 'milagro', 'María', 'tinajas', 'boda'] },
+  { tipo: 'Historia', nombre: 'La Multiplicación de los Panes', dificultad: 'Fácil', prohibidas: ['cinco mil', 'panes', 'peces', 'niño', 'cestas', 'Jesús'] },
+  { tipo: 'Historia', nombre: 'Jesús camina sobre el agua', dificultad: 'Fácil', prohibidas: ['Pedro', 'mar', 'tormenta', 'barca', 'hundir', 'fe'] },
+  { tipo: 'Historia', nombre: 'La Última Cena', dificultad: 'Fácil', prohibidas: ['pan', 'vino', 'discípulos', 'traición', 'Pascua', 'cuerpo'] },
+  { tipo: 'Historia', nombre: 'La Crucifixión', dificultad: 'Fácil', prohibidas: ['cruz', 'clavos', 'Calvario', 'Gólgota', 'espinas', 'muerte'] },
+  { tipo: 'Historia', nombre: 'La Resurrección', dificultad: 'Fácil', prohibidas: ['tumba', 'tercer día', 'piedra', 'ángeles', 'vacía', 'María'] },
+  { tipo: 'Historia', nombre: 'Pentecostés', dificultad: 'Mediano', prohibidas: ['Espíritu Santo', 'lenguas', 'fuego', 'apóstoles', 'viento', 'Pedro'] },
+  { tipo: 'Historia', nombre: 'Camino a Emaús', dificultad: 'Difícil', prohibidas: ['discípulos', 'Jesús', 'pan', 'reconocer', 'camino', 'resurrección'] },
+  { tipo: 'Lugar', nombre: 'Jardín del Edén', dificultad: 'Fácil', prohibidas: ['Adán', 'Eva', 'árbol', 'serpiente', 'paraíso', 'manzana'] },
+  { tipo: 'Lugar', nombre: 'Belén', dificultad: 'Fácil', prohibidas: ['Jesús', 'pesebre', 'nacimiento', 'David', 'estrella', 'establo'] },
+  { tipo: 'Lugar', nombre: 'Nazaret', dificultad: 'Fácil', prohibidas: ['Jesús', 'María', 'infancia', 'carpintero', 'Galilea', 'niño'] },
+  { tipo: 'Lugar', nombre: 'Jerusalén', dificultad: 'Fácil', prohibidas: ['templo', 'David', 'capital', 'santa', 'muro', 'Israel'] },
+  { tipo: 'Lugar', nombre: 'Monte Sinaí', dificultad: 'Mediano', prohibidas: ['Moisés', 'tablas', 'mandamientos', 'Dios', 'nube', 'ley'] },
+  { tipo: 'Lugar', nombre: 'Río Jordán', dificultad: 'Mediano', prohibidas: ['bautismo', 'Juan', 'Jesús', 'agua', 'cruzar', 'Israel'] },
+  { tipo: 'Lugar', nombre: 'Mar de Galilea', dificultad: 'Mediano', prohibidas: ['Jesús', 'pesca', 'Pedro', 'tormenta', 'discípulos', 'agua'] },
+  { tipo: 'Lugar', nombre: 'Getsemaní', dificultad: 'Mediano', prohibidas: ['huerto', 'oración', 'Judas', 'traición', 'olivos', 'Jesús'] },
+  { tipo: 'Lugar', nombre: 'Gólgota', dificultad: 'Mediano', prohibidas: ['cruz', 'crucifixión', 'calavera', 'Jesús', 'muerte', 'clavos'] },
+  { tipo: 'Lugar', nombre: 'Babilonia', dificultad: 'Mediano', prohibidas: ['Daniel', 'Nabucodonosor', 'exilio', 'torre', 'cautiverio', 'rey'] },
+  { tipo: 'Lugar', nombre: 'Egipto', dificultad: 'Fácil', prohibidas: ['faraón', 'Moisés', 'plagas', 'pirámides', 'esclavos', 'Nilo'] },
+  { tipo: 'Lugar', nombre: 'Nínive', dificultad: 'Mediano', prohibidas: ['Jonás', 'arrepentimiento', 'asiria', 'ciudad', '40 días', 'pez'] },
+  { tipo: 'Personaje', nombre: 'Jesús', dificultad: 'Fácil', prohibidas: ['Dios', 'Hijo', 'cruz', 'María', 'Nazaret', 'Salvador'] },
+  { tipo: 'Personaje', nombre: 'Gedeón', dificultad: 'Mediano', prohibidas: ['vellón', 'lana', '300', 'trompetas', 'juez', 'cántaros'] },
+  { tipo: 'Personaje', nombre: 'Samuel', dificultad: 'Mediano', prohibidas: ['Ana', 'Elí', 'profeta', 'niño', 'llamado', 'ungir'] },
+  { tipo: 'Personaje', nombre: 'Saúl', dificultad: 'Mediano', prohibidas: ['rey', 'David', 'alto', 'lanza', 'Jonatán', 'primero'] },
+  { tipo: 'Personaje', nombre: 'Jonatán', dificultad: 'Mediano', prohibidas: ['David', 'amigo', 'flechas', 'Saúl', 'príncipe', 'pacto'] },
+  { tipo: 'Personaje', nombre: 'Elisabet', dificultad: 'Mediano', prohibidas: ['Juan', 'Zacarías', 'María', 'embarazada', 'pariente', 'anciana'] },
+  { tipo: 'Personaje', nombre: 'Marta', dificultad: 'Mediano', prohibidas: ['María', 'Lázaro', 'hermana', 'cocinar', 'Betania', 'servir'] },
+  { tipo: 'Personaje', nombre: 'Andrés', dificultad: 'Mediano', prohibidas: ['Pedro', 'hermano', 'pescador', 'discípulo', 'red', 'panes'] },
+  { tipo: 'Personaje', nombre: 'Poncio Pilato', dificultad: 'Mediano', prohibidas: ['manos', 'lavar', 'gobernador', 'romano', 'juicio', 'Barrabás'] },
+  { tipo: 'Personaje', nombre: 'Herodes', dificultad: 'Mediano', prohibidas: ['rey', 'niños', 'magos', 'Belén', 'matar', 'celoso'] },
+  { tipo: 'Personaje', nombre: 'Noemí', dificultad: 'Mediano', prohibidas: ['Rut', 'suegra', 'Moab', 'viuda', 'Belén', 'nuera'] },
+  { tipo: 'Personaje', nombre: 'Esaú', dificultad: 'Mediano', prohibidas: ['Jacob', 'gemelo', 'lentejas', 'primogenitura', 'velludo', 'cazador'] },
+  { tipo: 'Personaje', nombre: 'Lot', dificultad: 'Mediano', prohibidas: ['Abraham', 'sobrino', 'Sodoma', 'esposa', 'sal', 'huir'] },
+  { tipo: 'Personaje', nombre: 'Bartimeo', dificultad: 'Mediano', prohibidas: ['ciego', 'Jericó', 'gritar', 'camino', 'ver', 'Hijo de David'] },
+  { tipo: 'Personaje', nombre: 'Isaías', dificultad: 'Difícil', prohibidas: ['profeta', 'Mesías', 'serafines', 'brasa', 'labios', 'virgen'] },
+  { tipo: 'Personaje', nombre: 'Rahab', dificultad: 'Difícil', prohibidas: ['Jericó', 'espías', 'cordón', 'rojo', 'ventana', 'muralla'] },
+  { tipo: 'Personaje', nombre: 'Nabucodonosor', dificultad: 'Difícil', prohibidas: ['rey', 'Babilonia', 'estatua', 'sueño', 'Daniel', 'horno'] },
+  { tipo: 'Personaje', nombre: 'Absalón', dificultad: 'Difícil', prohibidas: ['David', 'hijo', 'cabello', 'árbol', 'rebelde', 'mula'] },
+  { tipo: 'Personaje', nombre: 'Betsabé', dificultad: 'Difícil', prohibidas: ['David', 'Urías', 'bañarse', 'Salomón', 'madre', 'azotea'] },
+  { tipo: 'Personaje', nombre: 'Natán', dificultad: 'Difícil', prohibidas: ['profeta', 'David', 'oveja', 'parábola', 'rey', 'Betsabé'] },
+  { tipo: 'Personaje', nombre: 'Jezabel', dificultad: 'Difícil', prohibidas: ['Acab', 'reina', 'Elías', 'malvada', 'Baal', 'perros'] },
+  { tipo: 'Personaje', nombre: 'Caleb', dificultad: 'Difícil', prohibidas: ['Josué', 'espía', 'montaña', 'Hebrón', 'fiel', 'anciano'] },
+  { tipo: 'Personaje', nombre: 'Barrabás', dificultad: 'Difícil', prohibidas: ['Pilato', 'preso', 'liberado', 'Jesús', 'criminal', 'multitud'] },
+  { tipo: 'Personaje', nombre: 'Caifás', dificultad: 'Difícil', prohibidas: ['sumo sacerdote', 'juicio', 'Jesús', 'Anás', 'Consejo', 'blasfemia'] },
+  { tipo: 'Personaje', nombre: 'Bernabé', dificultad: 'Difícil', prohibidas: ['Pablo', 'consolación', 'viaje', 'Antioquía', 'Marcos', 'misionero'] },
+  { tipo: 'Personaje', nombre: 'Timoteo', dificultad: 'Difícil', prohibidas: ['Pablo', 'joven', 'cartas', 'Loida', 'Eunice', 'pastor'] },
+  { tipo: 'Personaje', nombre: 'Cornelio', dificultad: 'Difícil', prohibidas: ['centurión', 'Pedro', 'romano', 'visión', 'gentil', 'Cesarea'] },
+  { tipo: 'Personaje', nombre: 'Mardoqueo', dificultad: 'Difícil', prohibidas: ['Ester', 'primo', 'Amán', 'caballo', 'rey', 'judío'] },
+  { tipo: 'Personaje', nombre: 'Amán', dificultad: 'Difícil', prohibidas: ['Ester', 'estaca', 'Mardoqueo', 'malvado', 'judíos', 'rey'] },
+  { tipo: 'Personaje', nombre: 'Naamán', dificultad: 'Difícil', prohibidas: ['lepra', 'Jordán', 'siete', 'Eliseo', 'general', 'sirio'] },
+  { tipo: 'Personaje', nombre: 'Nehemías', dificultad: 'Difícil', prohibidas: ['muralla', 'Jerusalén', 'copero', 'reconstruir', 'rey', 'Esdras'] },
+  { tipo: 'Personaje', nombre: 'Simeón', dificultad: 'Difícil', prohibidas: ['templo', 'bebé', 'anciano', 'Jesús', 'brazos', 'Espíritu'] },
+  { tipo: 'Personaje', nombre: 'Jairo', dificultad: 'Difícil', prohibidas: ['hija', 'sinagoga', 'niña', 'muerta', 'levántate', 'Jesús'] },
+  { tipo: 'Personaje', nombre: 'Lidia', dificultad: 'Difícil', prohibidas: ['púrpura', 'telas', 'Filipos', 'río', 'Pablo', 'vendedora'] },
+  { tipo: 'Personaje', nombre: 'Matusalén', dificultad: 'Muy difícil', prohibidas: ['viejo', '969', 'años', 'Enoc', 'Noé', 'abuelo'] },
+  { tipo: 'Personaje', nombre: 'Enoc', dificultad: 'Muy difícil', prohibidas: ['caminó', 'Dios', 'desapareció', 'Matusalén', 'cielo', 'padre'] },
+  { tipo: 'Personaje', nombre: 'Melquisedec', dificultad: 'Muy difícil', prohibidas: ['rey', 'sacerdote', 'Salén', 'pan', 'vino', 'Abraham'] },
+  { tipo: 'Personaje', nombre: 'Jetro', dificultad: 'Muy difícil', prohibidas: ['suegro', 'Moisés', 'Madián', 'consejo', 'sacerdote', 'Séfora'] },
+  { tipo: 'Personaje', nombre: 'Jael', dificultad: 'Muy difícil', prohibidas: ['estaca', 'carpa', 'Sísara', 'martillo', 'mujer', 'Débora'] },
+  { tipo: 'Personaje', nombre: 'Abigail', dificultad: 'Muy difícil', prohibidas: ['David', 'Nabal', 'esposa', 'comida', 'burro', 'sabia'] },
+  { tipo: 'Personaje', nombre: 'Mefiboset', dificultad: 'Muy difícil', prohibidas: ['cojo', 'Jonatán', 'hijo', 'mesa', 'David', 'pies'] },
+  { tipo: 'Personaje', nombre: 'Ananías y Safira', dificultad: 'Muy difícil', prohibidas: ['mentir', 'dinero', 'terreno', 'muertos', 'Pedro', 'esposos'] },
+  { tipo: 'Personaje', nombre: 'Eutico', dificultad: 'Muy difícil', prohibidas: ['ventana', 'dormido', 'caer', 'Pablo', 'sermón', 'joven'] },
+  { tipo: 'Personaje', nombre: 'Onésimo', dificultad: 'Muy difícil', prohibidas: ['esclavo', 'Filemón', 'carta', 'Pablo', 'huir', 'útil'] },
+  { tipo: 'Personaje', nombre: 'Priscila y Aquila', dificultad: 'Muy difícil', prohibidas: ['tiendas', 'esposos', 'Pablo', 'Apolos', 'Corinto', 'pareja'] },
+  { tipo: 'Personaje', nombre: 'Gamaliel', dificultad: 'Muy difícil', prohibidas: ['maestro', 'fariseo', 'Pablo', 'consejo', 'ley', 'respetado'] },
+  { tipo: 'Personaje', nombre: 'Balaam', dificultad: 'Muy difícil', prohibidas: ['burra', 'asna', 'profeta', 'maldecir', 'ángel', 'hablar'] },
+  { tipo: 'Personaje', nombre: 'Ezequías', dificultad: 'Muy difícil', prohibidas: ['rey', 'enfermo', '15 años', 'sombra', 'Isaías', 'orar'] },
+  { tipo: 'Personaje', nombre: 'Elí', dificultad: 'Muy difícil', prohibidas: ['sacerdote', 'Samuel', 'anciano', 'hijos', 'Siló', 'silla'] },
+  { tipo: 'Lugar', nombre: 'Canaán', dificultad: 'Mediano', prohibidas: ['tierra', 'prometida', 'leche', 'miel', 'Josué', 'Abraham'] },
+  { tipo: 'Lugar', nombre: 'Damasco', dificultad: 'Mediano', prohibidas: ['Pablo', 'camino', 'luz', 'ciego', 'Saulo', 'Siria'] },
+  { tipo: 'Lugar', nombre: 'Monte de los Olivos', dificultad: 'Mediano', prohibidas: ['Jesús', 'olivo', 'ascensión', 'Getsemaní', 'cerro', 'Jerusalén'] },
+  { tipo: 'Lugar', nombre: 'Monte Carmelo', dificultad: 'Mediano', prohibidas: ['Elías', 'Baal', 'fuego', 'profetas', 'altar', 'lluvia'] },
+  { tipo: 'Lugar', nombre: 'Mar Muerto', dificultad: 'Mediano', prohibidas: ['sal', 'flotar', 'Sodoma', 'lago', 'agua', 'Lot'] },
+  { tipo: 'Lugar', nombre: 'Capernaúm', dificultad: 'Mediano', prohibidas: ['Jesús', 'pueblo', 'Pedro', 'Galilea', 'paralítico', 'sinagoga'] },
+  { tipo: 'Lugar', nombre: 'Samaria', dificultad: 'Mediano', prohibidas: ['samaritana', 'pozo', 'Jesús', 'buen samaritano', 'región', 'judíos'] },
+  { tipo: 'Lugar', nombre: 'Templo de Jerusalén', dificultad: 'Fácil', prohibidas: ['Salomón', 'sacrificios', 'Jerusalén', 'casa', 'Dios', 'velo'] },
+  { tipo: 'Lugar', nombre: 'Aposento alto', dificultad: 'Mediano', prohibidas: ['cena', 'Pentecostés', 'discípulos', 'cuarto', 'arriba', 'pan'] },
+  { tipo: 'Lugar', nombre: 'Isla de Patmos', dificultad: 'Difícil', prohibidas: ['Juan', 'isla', 'Apocalipsis', 'exilio', 'visión', 'mar'] },
+  { tipo: 'Lugar', nombre: 'Éfeso', dificultad: 'Difícil', prohibidas: ['Pablo', 'carta', 'iglesia', 'Artemisa', 'efesios', 'Asia'] },
+  { tipo: 'Lugar', nombre: 'Corinto', dificultad: 'Difícil', prohibidas: ['Pablo', 'cartas', 'iglesia', 'amor', 'Grecia', 'corintios'] },
+  { tipo: 'Lugar', nombre: 'Roma', dificultad: 'Difícil', prohibidas: ['César', 'Pablo', 'imperio', 'romanos', 'carta', 'capital'] },
+  { tipo: 'Lugar', nombre: 'Monte Ararat', dificultad: 'Difícil', prohibidas: ['arca', 'Noé', 'diluvio', 'montaña', 'posarse', 'paloma'] },
+  { tipo: 'Lugar', nombre: 'Betania', dificultad: 'Difícil', prohibidas: ['Lázaro', 'Marta', 'María', 'resucitar', 'pueblo', 'amigos'] },
+  { tipo: 'Lugar', nombre: 'Tarsis', dificultad: 'Muy difícil', prohibidas: ['Jonás', 'barco', 'huir', 'lejos', 'Jope', 'tormenta'] },
+  { tipo: 'Lugar', nombre: 'Ur de los caldeos', dificultad: 'Muy difícil', prohibidas: ['Abraham', 'ciudad', 'salir', 'Mesopotamia', 'Jarán', 'origen'] },
+  { tipo: 'Lugar', nombre: 'Gosén', dificultad: 'Muy difícil', prohibidas: ['Egipto', 'Jacob', 'José', 'hebreos', 'tierra', 'pastores'] },
+  { tipo: 'Lugar', nombre: 'Hebrón', dificultad: 'Muy difícil', prohibidas: ['Abraham', 'Caleb', 'cueva', 'David', 'ciudad', 'sepultura'] },
+  { tipo: 'Lugar', nombre: 'Betel', dificultad: 'Muy difícil', prohibidas: ['Jacob', 'escalera', 'casa de Dios', 'piedra', 'sueño', 'ángeles'] },
+  { tipo: 'Lugar', nombre: 'Peniel', dificultad: 'Muy difícil', prohibidas: ['Jacob', 'luchar', 'ángel', 'cadera', 'rostro', 'Israel'] },
+  { tipo: 'Lugar', nombre: 'Siló', dificultad: 'Muy difícil', prohibidas: ['tabernáculo', 'Ana', 'Samuel', 'Elí', 'arca', 'santuario'] },
+  { tipo: 'Lugar', nombre: 'Monte Nebo', dificultad: 'Muy difícil', prohibidas: ['Moisés', 'ver', 'tierra prometida', 'morir', 'montaña', 'Moab'] },
+  { tipo: 'Historia', nombre: 'El buen samaritano', dificultad: 'Mediano', prohibidas: ['parábola', 'herido', 'camino', 'sacerdote', 'levita', 'prójimo'] },
+  { tipo: 'Historia', nombre: 'El hijo pródigo', dificultad: 'Mediano', prohibidas: ['padre', 'herencia', 'cerdos', 'volver', 'hermano', 'fiesta'] },
+  { tipo: 'Historia', nombre: 'La oveja perdida', dificultad: 'Mediano', prohibidas: ['99', 'pastor', 'buscar', 'una', 'hombros', 'encontrar'] },
+  { tipo: 'Historia', nombre: 'Los tres jóvenes en el horno', dificultad: 'Mediano', prohibidas: ['fuego', 'Sadrac', 'Mesac', 'Abednego', 'estatua', 'cuarto'] },
+  { tipo: 'Historia', nombre: 'Sansón y Dalila', dificultad: 'Mediano', prohibidas: ['cabello', 'fuerza', 'cortar', 'filisteos', 'traición', 'navaja'] },
+  { tipo: 'Historia', nombre: 'Elías y los profetas de Baal', dificultad: 'Mediano', prohibidas: ['Carmelo', 'fuego', 'altar', 'agua', 'dios', 'cielo'] },
+  { tipo: 'Historia', nombre: 'La transfiguración', dificultad: 'Mediano', prohibidas: ['monte', 'Moisés', 'Elías', 'brillante', 'Pedro', 'nube'] },
+  { tipo: 'Historia', nombre: 'El juicio de Salomón', dificultad: 'Mediano', prohibidas: ['bebé', 'madres', 'espada', 'partir', 'sabiduría', 'rey'] },
+  { tipo: 'Historia', nombre: 'La tentación de Jesús', dificultad: 'Mediano', prohibidas: ['desierto', 'diablo', '40 días', 'piedras', 'pan', 'ayuno'] },
+  { tipo: 'Historia', nombre: 'La negación de Pedro', dificultad: 'Mediano', prohibidas: ['gallo', 'tres veces', 'fuego', 'conocer', 'llorar', 'criada'] },
+  { tipo: 'Historia', nombre: 'La entrada triunfal', dificultad: 'Mediano', prohibidas: ['burro', 'palmas', 'hosanna', 'Jerusalén', 'mantos', 'rey'] },
+  { tipo: 'Historia', nombre: 'Jesús calma la tempestad', dificultad: 'Mediano', prohibidas: ['barca', 'viento', 'olas', 'dormir', 'calla', 'discípulos'] },
+  { tipo: 'Historia', nombre: 'La conversión de Pablo', dificultad: 'Difícil', prohibidas: ['Damasco', 'luz', 'ciego', 'Saulo', 'camino', 'Ananías'] },
+  { tipo: 'Historia', nombre: 'La escalera de Jacob', dificultad: 'Difícil', prohibidas: ['sueño', 'ángeles', 'subir', 'bajar', 'piedra', 'Betel'] },
+  { tipo: 'Historia', nombre: 'El becerro de oro', dificultad: 'Difícil', prohibidas: ['Aarón', 'ídolo', 'Moisés', 'tablas', 'romper', 'Sinaí'] },
+  { tipo: 'Historia', nombre: 'La serpiente de bronce', dificultad: 'Difícil', prohibidas: ['Moisés', 'mordida', 'mirar', 'asta', 'desierto', 'sanar'] },
+  { tipo: 'Historia', nombre: 'La resurrección de Lázaro', dificultad: 'Difícil', prohibidas: ['tumba', 'cuatro días', 'Marta', 'María', 'sal fuera', 'amigo'] },
+  { tipo: 'Historia', nombre: 'La escritura en la pared', dificultad: 'Difícil', prohibidas: ['Belsasar', 'mano', 'Daniel', 'mene', 'banquete', 'dedos'] },
+  { tipo: 'Historia', nombre: 'El valle de los huesos secos', dificultad: 'Difícil', prohibidas: ['Ezequiel', 'esqueletos', 'vida', 'espíritu', 'ejército', 'profecía'] },
+  { tipo: 'Historia', nombre: 'El naufragio de Pablo', dificultad: 'Difícil', prohibidas: ['barco', 'Malta', 'tormenta', 'isla', 'víbora', 'romanos'] },
+  { tipo: 'Historia', nombre: 'La ascensión de Jesús', dificultad: 'Difícil', prohibidas: ['nube', 'subir', 'cielo', 'Olivos', 'ángeles', 'discípulos'] },
+  { tipo: 'Historia', nombre: 'El vellón de Gedeón', dificultad: 'Muy difícil', prohibidas: ['lana', 'rocío', 'señal', 'seco', 'mojado', 'Gedeón'] },
+  { tipo: 'Historia', nombre: 'La viuda de Sarepta', dificultad: 'Muy difícil', prohibidas: ['Elías', 'harina', 'aceite', 'hijo', 'resucitar', 'jarra'] },
+  { tipo: 'Historia', nombre: 'El hacha que flota', dificultad: 'Muy difícil', prohibidas: ['Eliseo', 'hierro', 'río', 'Jordán', 'prestada', 'palo'] },
+  { tipo: 'Historia', nombre: 'Elías en el carro de fuego', dificultad: 'Muy difícil', prohibidas: ['torbellino', 'caballos', 'cielo', 'Eliseo', 'manto', 'subir'] },
+  { tipo: 'Historia', nombre: 'Los espías y el racimo de uvas', dificultad: 'Muy difícil', prohibidas: ['Canaán', 'uvas', 'doce', 'gigantes', 'Josué', 'Caleb'] },
+  { tipo: 'Objeto', nombre: 'La cruz', dificultad: 'Fácil', prohibidas: ['Jesús', 'madera', 'clavos', 'morir', 'Calvario', 'crucifixión'] },
+  { tipo: 'Objeto', nombre: 'La corona de espinas', dificultad: 'Fácil', prohibidas: ['Jesús', 'cabeza', 'soldados', 'rey', 'burla', 'sangre'] },
+  { tipo: 'Objeto', nombre: 'La honda de David', dificultad: 'Fácil', prohibidas: ['piedra', 'Goliat', 'gigante', 'pastor', 'lanzar', 'frente'] },
+  { tipo: 'Objeto', nombre: 'La estrella de Belén', dificultad: 'Fácil', prohibidas: ['magos', 'Jesús', 'cielo', 'guiar', 'oriente', 'brillar'] },
+  { tipo: 'Objeto', nombre: 'El arcoíris', dificultad: 'Fácil', prohibidas: ['Noé', 'pacto', 'colores', 'lluvia', 'diluvio', 'promesa'] },
+  { tipo: 'Objeto', nombre: 'El arca del pacto', dificultad: 'Mediano', prohibidas: ['tablas', 'oro', 'querubines', 'tabernáculo', 'Moisés', 'caja'] },
+  { tipo: 'Objeto', nombre: 'El maná', dificultad: 'Mediano', prohibidas: ['desierto', 'pan', 'cielo', 'comer', 'Moisés', 'mañana'] },
+  { tipo: 'Objeto', nombre: 'La túnica de José', dificultad: 'Mediano', prohibidas: ['colores', 'hermanos', 'Jacob', 'sangre', 'envidia', 'regalo'] },
+  { tipo: 'Objeto', nombre: 'La vara de Moisés', dificultad: 'Mediano', prohibidas: ['serpiente', 'mar', 'roca', 'bastón', 'plagas', 'Aarón'] },
+  { tipo: 'Objeto', nombre: 'Las treinta monedas', dificultad: 'Mediano', prohibidas: ['Judas', 'plata', 'traición', 'sacerdotes', 'vender', 'precio'] },
+  { tipo: 'Objeto', nombre: 'El frasco de alabastro', dificultad: 'Mediano', prohibidas: ['perfume', 'María', 'pies', 'Jesús', 'romper', 'nardo'] },
+  { tipo: 'Objeto', nombre: 'La menorá', dificultad: 'Mediano', prohibidas: ['candelabro', 'siete', 'lámpara', 'templo', 'luz', 'oro'] },
+  { tipo: 'Objeto', nombre: 'El velo del templo', dificultad: 'Difícil', prohibidas: ['rasgar', 'cortina', 'Lugar Santísimo', 'arriba', 'abajo', 'muerte'] },
+  { tipo: 'Objeto', nombre: 'La armadura de Dios', dificultad: 'Difícil', prohibidas: ['Efesios', 'casco', 'escudo', 'espada', 'cinturón', 'soldado'] },
+  { tipo: 'Objeto', nombre: 'El manto de Elías', dificultad: 'Difícil', prohibidas: ['Eliseo', 'Jordán', 'doble', 'porción', 'agua', 'profeta'] },
+  { tipo: 'Objeto', nombre: 'El efod', dificultad: 'Muy difícil', prohibidas: ['sacerdote', 'Aarón', 'vestimenta', 'piedras', 'pectoral', 'chaleco'] },
+  { tipo: 'Objeto', nombre: 'El Urim y el Tumim', dificultad: 'Muy difícil', prohibidas: ['sacerdote', 'decidir', 'piedras', 'pectoral', 'suertes', 'voluntad'] },
+  { tipo: 'Personaje', nombre: 'Los Reyes Magos', dificultad: 'Fácil', prohibidas: ['estrella', 'oro', 'incienso', 'mirra', 'oriente', 'regalos'] },
+  { tipo: 'Personaje', nombre: 'El faraón', dificultad: 'Fácil', prohibidas: ['Egipto', 'Moisés', 'plagas', 'rey', 'esclavos', 'pirámides'] },
+  { tipo: 'Personaje', nombre: 'El ángel Gabriel', dificultad: 'Mediano', prohibidas: ['María', 'anunciar', 'ángel', 'mensaje', 'Zacarías', 'alas'] },
+  { tipo: 'Lugar', nombre: 'El cielo', dificultad: 'Fácil', prohibidas: ['Dios', 'ángeles', 'nubes', 'arriba', 'eterno', 'paraíso'] },
+  { tipo: 'Lugar', nombre: 'Río Nilo', dificultad: 'Fácil', prohibidas: ['Egipto', 'Moisés', 'canasta', 'agua', 'cocodrilo', 'faraón'] },
+  { tipo: 'Lugar', nombre: 'Antioquía', dificultad: 'Difícil', prohibidas: ['cristianos', 'Pablo', 'Bernabé', 'iglesia', 'Siria', 'misioneros'] },
+  { tipo: 'Lugar', nombre: 'Monte Moria', dificultad: 'Difícil', prohibidas: ['Abraham', 'Isaac', 'sacrificio', 'carnero', 'templo', 'altar'] },
+  { tipo: 'Lugar', nombre: 'Tarso', dificultad: 'Difícil', prohibidas: ['Pablo', 'Saulo', 'ciudad', 'nacer', 'Cilicia', 'tiendas'] },
+  { tipo: 'Lugar', nombre: 'Atenas', dificultad: 'Difícil', prohibidas: ['Pablo', 'griegos', 'dios desconocido', 'Areópago', 'filósofos', 'altar'] },
+  { tipo: 'Historia', nombre: 'El sol se detiene', dificultad: 'Muy difícil', prohibidas: ['Josué', 'Gabaón', 'luna', 'batalla', 'día', 'cielo'] },
+  { tipo: 'Objeto', nombre: 'El pesebre', dificultad: 'Fácil', prohibidas: ['Jesús', 'paja', 'animales', 'Belén', 'nacimiento', 'establo'] },
+  { tipo: 'Objeto', nombre: 'La barca de Pedro', dificultad: 'Fácil', prohibidas: ['pescadores', 'Pedro', 'mar', 'redes', 'Galilea', 'remar'] },
+  { tipo: 'Objeto', nombre: 'La copa de plata', dificultad: 'Difícil', prohibidas: ['José', 'Benjamín', 'costal', 'plata', 'hermanos', 'robar'] },
+  { tipo: 'Objeto', nombre: 'La quijada de burro', dificultad: 'Difícil', prohibidas: ['Sansón', 'hueso', 'filisteos', 'mil', 'arma', 'mandíbula'] },
+  { tipo: 'Objeto', nombre: 'La vara de Aarón', dificultad: 'Muy difícil', prohibidas: ['florecer', 'almendras', 'Aarón', 'sacerdote', 'tribus', 'arca'] },
+];
 
 /* ── QUIEN_SOY_PERSONAJES  (14240-14608) ── */
-const QUIEN_SOY_PERSONAJES = [{
-  nombre: 'Adán',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['primer hombre', 'Edén', 'esposo de Eva', 'formado del polvo', 'le pusieron nombre a los animales']
-}, {
-  nombre: 'Eva',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['primera mujer', 'Edén', 'esposa de Adán', 'formada de costilla', 'tentada por la serpiente']
-}, {
-  nombre: 'Caín',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hijo de Adán', 'agricultor', 'mató a su hermano', 'marca en la frente', 'primer asesino']
-}, {
-  nombre: 'Abel',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hijo de Adán', 'pastor', 'asesinado por su hermano', 'ofrenda agradable a Dios', 'primer mártir']
-}, {
-  nombre: 'Noé',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['construyó el arca', 'sobrevivió al diluvio', 'justo en su generación', 'familia de 8', 'arcoíris como pacto']
-}, {
-  nombre: 'Abraham',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['padre de la fe', 'dejó Ur', 'padre de Isaac', 'prometido descendencia como las estrellas', 'amigo de Dios']
-}, {
-  nombre: 'Sara',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['esposa de Abraham', 'tuvo hijo en su vejez', 'rió al oír la promesa', 'madre de Isaac', 'de gran belleza']
-}, {
-  nombre: 'Isaac',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hijo de Abraham', 'casi sacrificado', 'esposo de Rebeca', 'padre de Jacob y Esaú', 'su nombre significa risa']
-}, {
-  nombre: 'Rebeca',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['esposa de Isaac', 'dio agua a los camellos', 'madre de gemelos', 'favoreció a Jacob', 'la encontró un siervo']
-}, {
-  nombre: 'Jacob',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['gemelo de Esaú', 'vio una escalera al cielo', 'luchó con un ángel', 'padre de 12 hijos', 'Dios le cambió el nombre a Israel']
-}, {
-  nombre: 'Esaú',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['gemelo de Jacob', 'peludo', 'vendió la primogenitura', 'cazador', 'padre de los edomitas']
-}, {
-  nombre: 'José (hijo de Jacob)',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['túnica de colores', 'interpretó sueños', 'vendido por hermanos', 'gobernador de Egipto', 'perdonó a sus hermanos']
-}, {
-  nombre: 'Moisés',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['salvado en el Nilo', 'vio la zarza ardiente', 'sacó al pueblo de Egipto', 'recibió los 10 mandamientos', 'tartamudeaba']
-}, {
-  nombre: 'Aarón',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hermano de Moisés', 'primer sumo sacerdote', 'su vara floreció', 'hizo el becerro de oro', 'vocero de Moisés']
-}, {
-  nombre: 'María (hermana de Moisés)',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['profetisa', 'cuidó a su hermano en el río', 'dirigió un canto de victoria', 'castigada con lepra', 'tocó pandero']
-}, {
-  nombre: 'Josué',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['sucesor de Moisés', 'conquistó Jericó', 'el sol se detuvo', 'espía valiente', 'dijo: yo y mi casa serviremos al Señor']
-}, {
-  nombre: 'Caleb',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['uno de los 12 espías', 'fiel a Dios', 'recibió Hebrón', 'tribu de Judá', 'entró a la tierra prometida']
-}, {
-  nombre: 'Rahab',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['mujer de Jericó', 'escondió a los espías', 'cordón rojo', 'antepasada de Jesús', 'prostituta convertida']
-}, {
-  nombre: 'Débora',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['jueza', 'profetisa', 'juzgaba bajo una palmera', 'cantó una victoria', 'ayudó a Barac']
-}, {
-  nombre: 'Gedeón',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['juez', 'venció con 300 hombres', 'vellón de lana', 'antorchas y trompetas', 'derrotó a Madián']
-}, {
-  nombre: 'Sansón',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['nazareo', 'fuerza en el cabello', 'mató un león', 'traicionado por Dalila', 'derribó un templo']
-}, {
-  nombre: 'Dalila',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['mujer filistea', 'traicionó a su amado', 'recibió plata', 'cortó el cabello', 'vivió en Sorec']
-}, {
-  nombre: 'Rut',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['moabita', 'viuda fiel a su suegra', 'espigaba en los campos', 'antepasada de David', 'se casó con Booz']
-}, {
-  nombre: 'Booz',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['rico de Belén', 'pariente cercano', 'pariente redentor', 'se casó con una moabita', 'antepasado de David']
-}, {
-  nombre: 'Samuel',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['último juez', 'dedicado a Dios desde niño', 'ungió a Saúl y a David', 'oyó la voz de Dios en el templo', 'hijo de Ana']
-}, {
-  nombre: 'Ana (madre de Samuel)',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['oró silenciosamente', 'consideraron borracha', 'dedicó su hijo a Dios', 'estéril por años', 'cantó un cántico']
-}, {
-  nombre: 'Saúl',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['primer rey de Israel', 'de la tribu de Benjamín', 'muy alto', 'perseguía a David', 'consultó una bruja']
-}, {
-  nombre: 'David',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['pastor', 'venció a un gigante', 'tocaba arpa', 'escribió Salmos', 'rey conforme al corazón de Dios']
-}, {
-  nombre: 'Jonatán',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hijo de Saúl', 'mejor amigo de David', 'arquero', 'le dio su manto a David', 'murió en batalla']
-}, {
-  nombre: 'Salomón',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['hijo de David', 'el más sabio', 'construyó el templo', 'escribió Proverbios', 'tuvo muchas esposas']
-}, {
-  nombre: 'Elías',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['profeta', 'alimentado por cuervos', 'desafió a los profetas de Baal', 'subió en un carro de fuego', 'huyó de Jezabel']
-}, {
-  nombre: 'Eliseo',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['discípulo de Elías', 'recibió doble porción', 'sanó a un leproso', 'multiplicó aceite', 'su manto']
-}, {
-  nombre: 'Jezabel',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['reina malvada', 'adoraba a Baal', 'esposa de Acab', 'perseguía a los profetas', 'murió devorada por perros']
-}, {
-  nombre: 'Acab',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['rey malvado de Israel', 'esposo de Jezabel', 'adoró a Baal', 'quitó la viña de Nabot', 'murió en batalla']
-}, {
-  nombre: 'Daniel',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['cautivo en Babilonia', 'interpretó sueños', 'foso de los leones', 'no comió del banquete del rey', 'vio visiones del fin']
-}, {
-  nombre: 'Sadrac, Mesac y Abed-nego',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['amigos de Daniel', 'horno de fuego', 'no se inclinaron a la estatua', 'un cuarto en el horno', 'salieron sin oler a humo']
-}, {
-  nombre: 'Nabucodonosor',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['rey de Babilonia', 'soñó una estatua', 'vivió como animal', 'construyó una imagen de oro', 'reconoció al Dios verdadero']
-}, {
-  nombre: 'Ester',
-  testamento: 'AT',
-  genero: 'F',
-  pistas: ['reina judía', 'esposa del rey persa', 'arriesgó su vida', 'salvó a su pueblo', 'su nombre significa estrella']
-}, {
-  nombre: 'Mardoqueo',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['primo de Ester', 'no se inclinó ante Amán', 'salvó al rey', 'desfiló en el caballo real', 'sentado a la puerta del rey']
-}, {
-  nombre: 'Nehemías',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['copero del rey', 'reconstruyó los muros', 'de Jerusalén', 'oró antes de hablar', 'volvió del exilio']
-}, {
-  nombre: 'Esdras',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['sacerdote escriba', 'enseñó la ley', 'volvió del exilio', 'leyó la ley al pueblo', 'reformador espiritual']
-}, {
-  nombre: 'Job',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['perdió todo', 'llagas en el cuerpo', 'tres amigos', 'restaurado al doble', 'famoso por su paciencia']
-}, {
-  nombre: 'Jonás',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['profeta', 'huyó de Dios', 'tragado por un gran pez', 'predicó en Nínive', 'se enojó por la calabacera']
-}, {
-  nombre: 'Isaías',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['profeta', 'vio al Señor en su trono', 'profetizó al Mesías', 'carbón encendido', 'siervo sufriente']
-}, {
-  nombre: 'Jeremías',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['profeta llorón', 'llamado desde joven', 'escribió Lamentaciones', 'encarcelado en una cisterna', 'anunció la caída de Jerusalén']
-}, {
-  nombre: 'Ezequiel',
-  testamento: 'AT',
-  genero: 'M',
-  pistas: ['profeta del exilio', 'vio ruedas', 'valle de huesos secos', 'visión del templo', 'sacerdote']
-}, {
-  nombre: 'María (madre de Jesús)',
-  testamento: 'NT',
-  genero: 'F',
-  pistas: ['virgen', 'visitada por un ángel', 'prima de Elisabet', 'dio a luz en un establo', 'estuvo al pie de la cruz']
-}, {
-  nombre: 'José (esposo de María)',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['carpintero', 'de la casa de David', 'padre adoptivo de Jesús', 'huyó a Egipto', 'recibió mensajes en sueños']
-}, {
-  nombre: 'Juan el Bautista',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['vestía piel de camello', 'comía langostas y miel', 'primo de Jesús', 'bautizaba en el Jordán', 'degollado por Herodes']
-}, {
-  nombre: 'Jesús',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['nacido en Belén', 'hizo milagros', 'murió en una cruz', 'resucitó al tercer día', 'Hijo de Dios']
-}, {
-  nombre: 'Pedro',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['pescador', 'negó a Jesús tres veces', 'caminó sobre el agua', 'recibió las llaves', 'antes se llamaba Simón']
-}, {
-  nombre: 'Andrés',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['hermano de Pedro', 'pescador', 'primer discípulo', 'llevó a Pedro a Jesús', 'presentó al niño con los panes']
-}, {
-  nombre: 'Santiago (hijo de Zebedeo)',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['hermano de Juan', 'hijo del trueno', 'pescador', 'primer apóstol martirizado', 'vio la transfiguración']
-}, {
-  nombre: 'Juan (apóstol)',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['discípulo amado', 'escribió un evangelio', 'recibió a María', 'vio el Apocalipsis', 'exiliado en Patmos']
-}, {
-  nombre: 'Mateo',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['cobrador de impuestos', 'dejó todo al ser llamado', 'escribió un evangelio', 'también llamado Leví', 'hizo un banquete a Jesús']
-}, {
-  nombre: 'Tomás',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['también llamado Dídimo', 'dudó de la resurrección', 'quiso ver las heridas', 'dijo Señor mío y Dios mío', 'tradicionalmente predicó en India']
-}, {
-  nombre: 'Judas Iscariote',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['traidor', 'tesorero del grupo', '30 piezas de plata', 'beso en Getsemaní', 'se ahorcó']
-}, {
-  nombre: 'María Magdalena',
-  testamento: 'NT',
-  genero: 'F',
-  pistas: ['liberada de siete demonios', 'siguió a Jesús', 'primera en ver al resucitado', 'en el sepulcro', 'de Magdala']
-}, {
-  nombre: 'Marta',
-  testamento: 'NT',
-  genero: 'F',
-  pistas: ['hermana de Lázaro', 'afanada con el servicio', 'de Betania', 'recibió a Jesús', 'confesó a Jesús como Cristo']
-}, {
-  nombre: 'María de Betania',
-  testamento: 'NT',
-  genero: 'F',
-  pistas: ['hermana de Marta', 'ungió los pies de Jesús', 'con perfume costoso', 'escuchaba a sus pies', 'lloró por Lázaro']
-}, {
-  nombre: 'Lázaro',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['hermano de Marta', 'resucitado', 'muerto cuatro días', 'de Betania', 'Jesús lloró por él']
-}, {
-  nombre: 'Zaqueo',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['de baja estatura', 'rico', 'jefe de publicanos', 'subió a un sicómoro', 'devolvió cuatro veces lo robado']
-}, {
-  nombre: 'Nicodemo',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['fariseo', 'principal de los judíos', 'vino de noche', 'le dijeron debes nacer de nuevo', 'ayudó a sepultar a Jesús']
-}, {
-  nombre: 'Pilato',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['gobernador romano', 'se lavó las manos', 'interrogó a Jesús', 'escribió INRI', 'su esposa tuvo un sueño']
-}, {
-  nombre: 'Herodes el Grande',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['rey cuando nació Jesús', 'recibió a los magos', 'mató a los niños de Belén', 'ambicioso', 'construyó el templo']
-}, {
-  nombre: 'Pablo',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['antes perseguía cristianos', 'cayó camino a Damasco', 'escribió cartas', 'ciudadano romano', 'apóstol a los gentiles']
-}, {
-  nombre: 'Bernabé',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['hijo de consolación', 'vendió un campo', 'compañero de Pablo', 'primo de Marcos', 'animaba a la iglesia']
-}, {
-  nombre: 'Lucas',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['médico', 'escribió un evangelio', 'escribió Hechos', 'compañero de Pablo', 'gentil']
-}, {
-  nombre: 'Esteban',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['primer mártir cristiano', 'diácono', 'vio el cielo abierto', 'apedreado', 'perdonó a sus asesinos']
-}, {
-  nombre: 'Felipe (evangelista)',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['diácono', 'evangelizó Samaria', 'bautizó al etíope', 'arrebatado por el Espíritu', 'tenía cuatro hijas profetisas']
-}, {
-  nombre: 'Cornelio',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['centurión romano', 'temeroso de Dios', 'tuvo una visión', 'mandó llamar a Pedro', 'primer gentil convertido']
-}, {
-  nombre: 'Lidia',
-  testamento: 'NT',
-  genero: 'F',
-  pistas: ['vendedora de púrpura', 'de Tiatira', 'primera convertida en Europa', 'hospedó a Pablo', 'adoraba a Dios']
-}, {
-  nombre: 'Timoteo',
-  testamento: 'NT',
-  genero: 'M',
-  pistas: ['hijo espiritual de Pablo', 'madre judía y padre griego', 'pastor en Éfeso', 'recibió dos cartas', 'enseñado por su abuela Loida']
-}];
+const QUIEN_SOY_PERSONAJES = [
+  { nombre: 'Adán', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['primer hombre', 'Edén', 'esposo de Eva', 'formado del polvo', 'le pusieron nombre a los animales'] },
+  { nombre: 'Eva', testamento: 'AT', genero: 'F', dificultad: 'Fácil', pistas: ['primera mujer', 'Edén', 'esposa de Adán', 'formada de costilla', 'tentada por la serpiente'] },
+  { nombre: 'Caín', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['hijo de Adán', 'agricultor', 'mató a su hermano', 'marca en la frente', 'primer asesino'] },
+  { nombre: 'Abel', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['hijo de Adán', 'pastor', 'asesinado por su hermano', 'ofrenda agradable a Dios', 'primer mártir'] },
+  { nombre: 'Noé', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['construyó el arca', 'sobrevivió al diluvio', 'justo en su generación', 'familia de 8', 'arcoíris como pacto'] },
+  { nombre: 'Abraham', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['padre de la fe', 'dejó Ur', 'padre de Isaac', 'prometido descendencia como las estrellas', 'amigo de Dios'] },
+  { nombre: 'Sara', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['esposa de Abraham', 'tuvo hijo en su vejez', 'rió al oír la promesa', 'madre de Isaac', 'de gran belleza'] },
+  { nombre: 'Isaac', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['hijo de Abraham', 'casi sacrificado', 'esposo de Rebeca', 'padre de Jacob y Esaú', 'su nombre significa risa'] },
+  { nombre: 'Rebeca', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['esposa de Isaac', 'dio agua a los camellos', 'madre de gemelos', 'favoreció a Jacob', 'la encontró un siervo'] },
+  { nombre: 'Jacob', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['gemelo de Esaú', 'vio una escalera al cielo', 'luchó con un ángel', 'padre de 12 hijos', 'Dios le cambió el nombre a Israel'] },
+  { nombre: 'Esaú', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['gemelo de Jacob', 'peludo', 'vendió la primogenitura', 'cazador', 'padre de los edomitas'] },
+  { nombre: 'José (hijo de Jacob)', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['túnica de colores', 'interpretó sueños', 'vendido por hermanos', 'gobernador de Egipto', 'perdonó a sus hermanos'] },
+  { nombre: 'Moisés', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['salvado en el Nilo', 'vio la zarza ardiente', 'sacó al pueblo de Egipto', 'recibió los 10 mandamientos', 'tartamudeaba'] },
+  { nombre: 'Aarón', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['hermano de Moisés', 'primer sumo sacerdote', 'su vara floreció', 'hizo el becerro de oro', 'vocero de Moisés'] },
+  { nombre: 'María (hermana de Moisés)', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['profetisa', 'cuidó a su hermano en el río', 'dirigió un canto de victoria', 'castigada con lepra', 'tocó pandero'] },
+  { nombre: 'Josué', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['sucesor de Moisés', 'conquistó Jericó', 'el sol se detuvo', 'espía valiente', 'dijo: yo y mi casa serviremos al Señor'] },
+  { nombre: 'Caleb', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['uno de los 12 espías', 'fiel a Dios', 'recibió Hebrón', 'tribu de Judá', 'entró a la tierra prometida'] },
+  { nombre: 'Rahab', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['mujer de Jericó', 'escondió a los espías', 'cordón rojo', 'antepasada de Jesús', 'prostituta convertida'] },
+  { nombre: 'Débora', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['jueza', 'profetisa', 'juzgaba bajo una palmera', 'cantó una victoria', 'ayudó a Barac'] },
+  { nombre: 'Gedeón', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['juez', 'venció con 300 hombres', 'vellón de lana', 'antorchas y trompetas', 'derrotó a Madián'] },
+  { nombre: 'Sansón', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['nazareo', 'fuerza en el cabello', 'mató un león', 'traicionado por Dalila', 'derribó un templo'] },
+  { nombre: 'Dalila', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['mujer filistea', 'traicionó a su amado', 'recibió plata', 'cortó el cabello', 'vivió en Sorec'] },
+  { nombre: 'Rut', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['moabita', 'viuda fiel a su suegra', 'espigaba en los campos', 'antepasada de David', 'se casó con Booz'] },
+  { nombre: 'Booz', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rico de Belén', 'pariente cercano', 'pariente redentor', 'se casó con una moabita', 'antepasado de David'] },
+  { nombre: 'Samuel', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['último juez', 'dedicado a Dios desde niño', 'ungió a Saúl y a David', 'oyó la voz de Dios en el templo', 'hijo de Ana'] },
+  { nombre: 'Ana (madre de Samuel)', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['oró silenciosamente', 'consideraron borracha', 'dedicó su hijo a Dios', 'estéril por años', 'cantó un cántico'] },
+  { nombre: 'Saúl', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['primer rey de Israel', 'de la tribu de Benjamín', 'muy alto', 'perseguía a David', 'consultó una bruja'] },
+  { nombre: 'David', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['pastor', 'venció a un gigante', 'tocaba arpa', 'escribió Salmos', 'rey conforme al corazón de Dios'] },
+  { nombre: 'Jonatán', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['hijo de Saúl', 'mejor amigo de David', 'arquero', 'le dio su manto a David', 'murió en batalla'] },
+  { nombre: 'Salomón', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['hijo de David', 'el más sabio', 'construyó el templo', 'escribió Proverbios', 'tuvo muchas esposas'] },
+  { nombre: 'Elías', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['profeta', 'alimentado por cuervos', 'desafió a los profetas de Baal', 'subió en un carro de fuego', 'huyó de Jezabel'] },
+  { nombre: 'Eliseo', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['discípulo de Elías', 'recibió doble porción', 'sanó a un leproso', 'multiplicó aceite', 'su manto'] },
+  { nombre: 'Jezabel', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['reina malvada', 'adoraba a Baal', 'esposa de Acab', 'perseguía a los profetas', 'murió devorada por perros'] },
+  { nombre: 'Acab', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rey malvado de Israel', 'esposo de Jezabel', 'adoró a Baal', 'quitó la viña de Nabot', 'murió en batalla'] },
+  { nombre: 'Daniel', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['cautivo en Babilonia', 'interpretó sueños', 'foso de los leones', 'no comió del banquete del rey', 'vio visiones del fin'] },
+  { nombre: 'Sadrac, Mesac y Abed-nego', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['amigos de Daniel', 'horno de fuego', 'no se inclinaron a la estatua', 'un cuarto en el horno', 'salieron sin oler a humo'] },
+  { nombre: 'Nabucodonosor', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rey de Babilonia', 'soñó una estatua', 'vivió como animal', 'construyó una imagen de oro', 'reconoció al Dios verdadero'] },
+  { nombre: 'Ester', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['reina judía', 'esposa del rey persa', 'arriesgó su vida', 'salvó a su pueblo', 'su nombre significa estrella'] },
+  { nombre: 'Mardoqueo', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['primo de Ester', 'no se inclinó ante Amán', 'salvó al rey', 'desfiló en el caballo real', 'sentado a la puerta del rey'] },
+  { nombre: 'Nehemías', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['copero del rey', 'reconstruyó los muros', 'de Jerusalén', 'oró antes de hablar', 'volvió del exilio'] },
+  { nombre: 'Esdras', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['sacerdote escriba', 'enseñó la ley', 'volvió del exilio', 'leyó la ley al pueblo', 'reformador espiritual'] },
+  { nombre: 'Job', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['perdió todo', 'llagas en el cuerpo', 'tres amigos', 'restaurado al doble', 'famoso por su paciencia'] },
+  { nombre: 'Jonás', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['profeta', 'huyó de Dios', 'tragado por un gran pez', 'predicó en Nínive', 'se enojó por la calabacera'] },
+  { nombre: 'Isaías', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['profeta', 'vio al Señor en su trono', 'profetizó al Mesías', 'carbón encendido', 'siervo sufriente'] },
+  { nombre: 'Jeremías', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['profeta llorón', 'llamado desde joven', 'escribió Lamentaciones', 'encarcelado en una cisterna', 'anunció la caída de Jerusalén'] },
+  { nombre: 'Ezequiel', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['profeta del exilio', 'vio ruedas', 'valle de huesos secos', 'visión del templo', 'sacerdote'] },
+  { nombre: 'María (madre de Jesús)', testamento: 'NT', genero: 'F', dificultad: 'Fácil', pistas: ['virgen', 'visitada por un ángel', 'prima de Elisabet', 'dio a luz en un establo', 'estuvo al pie de la cruz'] },
+  { nombre: 'José (esposo de María)', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['carpintero', 'de la casa de David', 'padre adoptivo de Jesús', 'huyó a Egipto', 'recibió mensajes en sueños'] },
+  { nombre: 'Juan el Bautista', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['vestía piel de camello', 'comía langostas y miel', 'primo de Jesús', 'bautizaba en el Jordán', 'degollado por Herodes'] },
+  { nombre: 'Jesús', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['nacido en Belén', 'hizo milagros', 'murió en una cruz', 'resucitó al tercer día', 'Hijo de Dios'] },
+  { nombre: 'Pedro', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['pescador', 'negó a Jesús tres veces', 'caminó sobre el agua', 'recibió las llaves', 'antes se llamaba Simón'] },
+  { nombre: 'Andrés', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['hermano de Pedro', 'pescador', 'primer discípulo', 'llevó a Pedro a Jesús', 'presentó al niño con los panes'] },
+  { nombre: 'Santiago (hijo de Zebedeo)', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['hermano de Juan', 'hijo del trueno', 'pescador', 'primer apóstol martirizado', 'vio la transfiguración'] },
+  { nombre: 'Juan (apóstol)', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['discípulo amado', 'escribió un evangelio', 'recibió a María', 'vio el Apocalipsis', 'exiliado en Patmos'] },
+  { nombre: 'Mateo', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['cobrador de impuestos', 'dejó todo al ser llamado', 'escribió un evangelio', 'también llamado Leví', 'hizo un banquete a Jesús'] },
+  { nombre: 'Tomás', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['también llamado Dídimo', 'dudó de la resurrección', 'quiso ver las heridas', 'dijo Señor mío y Dios mío', 'tradicionalmente predicó en India'] },
+  { nombre: 'Judas Iscariote', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['traidor', 'tesorero del grupo', '30 piezas de plata', 'beso en Getsemaní', 'se ahorcó'] },
+  { nombre: 'María Magdalena', testamento: 'NT', genero: 'F', dificultad: 'Mediano', pistas: ['liberada de siete demonios', 'siguió a Jesús', 'primera en ver al resucitado', 'en el sepulcro', 'de Magdala'] },
+  { nombre: 'Marta', testamento: 'NT', genero: 'F', dificultad: 'Mediano', pistas: ['hermana de Lázaro', 'afanada con el servicio', 'de Betania', 'recibió a Jesús', 'confesó a Jesús como Cristo'] },
+  { nombre: 'María de Betania', testamento: 'NT', genero: 'F', dificultad: 'Difícil', pistas: ['hermana de Marta', 'ungió los pies de Jesús', 'con perfume costoso', 'escuchaba a sus pies', 'lloró por Lázaro'] },
+  { nombre: 'Lázaro', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['hermano de Marta', 'resucitado', 'muerto cuatro días', 'de Betania', 'Jesús lloró por él'] },
+  { nombre: 'Zaqueo', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['de baja estatura', 'rico', 'jefe de publicanos', 'subió a un sicómoro', 'devolvió cuatro veces lo robado'] },
+  { nombre: 'Nicodemo', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['fariseo', 'principal de los judíos', 'vino de noche', 'le dijeron debes nacer de nuevo', 'ayudó a sepultar a Jesús'] },
+  { nombre: 'Pilato', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['gobernador romano', 'se lavó las manos', 'interrogó a Jesús', 'escribió INRI', 'su esposa tuvo un sueño'] },
+  { nombre: 'Herodes el Grande', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['rey cuando nació Jesús', 'recibió a los magos', 'mató a los niños de Belén', 'ambicioso', 'construyó el templo'] },
+  { nombre: 'Pablo', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['antes perseguía cristianos', 'cayó camino a Damasco', 'escribió cartas', 'ciudadano romano', 'apóstol a los gentiles'] },
+  { nombre: 'Bernabé', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['hijo de consolación', 'vendió un campo', 'compañero de Pablo', 'primo de Marcos', 'animaba a la iglesia'] },
+  { nombre: 'Lucas', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['médico', 'escribió un evangelio', 'escribió Hechos', 'compañero de Pablo', 'gentil'] },
+  { nombre: 'Esteban', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['primer mártir cristiano', 'diácono', 'vio el cielo abierto', 'apedreado', 'perdonó a sus asesinos'] },
+  { nombre: 'Felipe (evangelista)', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['diácono', 'evangelizó Samaria', 'bautizó al etíope', 'arrebatado por el Espíritu', 'tenía cuatro hijas profetisas'] },
+  { nombre: 'Cornelio', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['centurión romano', 'temeroso de Dios', 'tuvo una visión', 'mandó llamar a Pedro', 'primer gentil convertido'] },
+  { nombre: 'Lidia', testamento: 'NT', genero: 'F', dificultad: 'Difícil', pistas: ['vendedora de púrpura', 'de Tiatira', 'primera convertida en Europa', 'hospedó a Pablo', 'adoraba a Dios'] },
+  { nombre: 'Timoteo', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['hijo espiritual de Pablo', 'madre judía y padre griego', 'pastor en Éfeso', 'recibió dos cartas', 'enseñado por su abuela Loida'] },
+  { nombre: 'Goliat', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['gigante', 'filisteo', 'de Gat', 'vencido con una honda', 'desafió al ejército de Israel'] },
+  { nombre: 'Lot', testamento: 'AT', genero: 'M', dificultad: 'Mediano', pistas: ['sobrino de Abraham', 'vivió en Sodoma', 'huyó con sus hijas', 'su esposa miró atrás', 'eligió la llanura del Jordán'] },
+  { nombre: 'Raquel', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['esposa amada de Jacob', 'madre de José y Benjamín', 'pastora de ovejas', 'Jacob trabajó 14 años por ella', 'murió cerca de Belén'] },
+  { nombre: 'La reina de Sabá', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['visitó a Salomón', 'llegó con camellos y oro', 'le hizo preguntas difíciles', 'quedó maravillada', 'venía de muy lejos'] },
+  { nombre: 'Noemí', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['suegra de Rut', 'perdió a su esposo y a sus dos hijos', 'volvió de Moab a Belén', 'pidió que la llamaran Mara', 'cuidó al bebé Obed'] },
+  { nombre: 'Elisabet', testamento: 'NT', genero: 'F', dificultad: 'Mediano', pistas: ['esposa de Zacarías', 'madre de Juan el Bautista', 'pariente de María', 'quedó embarazada en su vejez', 'su bebé saltó al oír a María'] },
+  { nombre: 'Bartimeo', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['ciego', 'mendigo en Jericó', 'gritaba «Hijo de David»', 'arrojó su manto', 'recibió la vista'] },
+  { nombre: 'Matusalén', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['el hombre más longevo', 'vivió 969 años', 'hijo de Enoc', 'abuelo de Noé', 'vivió antes del diluvio'] },
+  { nombre: 'Agar', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['sierva egipcia de Sara', 'madre de Ismael', 'un ángel la encontró junto a un manantial', 'huyó al desierto', 'llamó a Dios «el Dios que me ve»'] },
+  { nombre: 'Ismael', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['hijo de Abraham y Agar', 'arquero en el desierto', 'padre de doce príncipes', 'medio hermano de Isaac', 'creció en el desierto'] },
+  { nombre: 'Lea', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['primera esposa de Jacob', 'tenía ojos apagados', 'hermana de Raquel', 'madre de Judá y Leví', 'su padre la casó con engaño'] },
+  { nombre: 'Benjamín', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['hijo menor de Jacob', 'hermano de José', 'la copa de plata apareció en su costal', 'su madre fue Raquel', 'de su tribu vino el rey Saúl'] },
+  { nombre: 'Jetro', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['suegro de Moisés', 'sacerdote de Madián', 'aconsejó a Moisés que repartiera el trabajo', 'padre de Séfora', 'también se llamaba Reuel'] },
+  { nombre: 'Balaam', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['profeta', 'su burra le habló', 'quiso maldecir a Israel', 'vio un ángel con una espada', 'contratado por el rey Balac'] },
+  { nombre: 'Jael', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['mató a Sísara', 'usó una estaca de carpa', 'esposa de Héber', 'le ofreció leche', 'alabada en el canto de Débora'] },
+  { nombre: 'Elí', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['sacerdote en Siló', 'crió al niño Samuel', 'sus hijos eran malvados', 'se cayó de su silla al saber que el arca fue capturada', 'pensó que Ana estaba borracha'] },
+  { nombre: 'Abigail', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['esposa de Nabal', 'llevó comida a David', 'inteligente y hermosa', 'evitó una venganza', 'después se casó con David'] },
+  { nombre: 'Absalón', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['hijo de David', 'tenía una cabellera larga y hermosa', 'se rebeló contra su padre', 'quedó colgado de un árbol', 'lo mató Joab'] },
+  { nombre: 'Betsabé', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['esposa de Urías', 'madre de Salomón', 'David la vio bañándose', 'fue reina madre', 'el profeta Natán reprendió a David por ella'] },
+  { nombre: 'Natán', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['profeta en tiempos de David', 'contó la parábola de la ovejita', 'dijo «¡Tú eres ese hombre!»', 'ayudó a que Salomón fuera rey', 'reprendió al rey'] },
+  { nombre: 'Naamán', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['general sirio', 'tenía lepra', 'se sumergió siete veces en el Jordán', 'una niña israelita lo ayudó', 'sanado por medio de Eliseo'] },
+  { nombre: 'La viuda de Sarepta', testamento: 'AT', genero: 'F', dificultad: 'Difícil', pistas: ['alimentó a Elías', 'tenía poca harina y aceite', 'su hijo resucitó', 'vivía cerca de Sidón', 'la harina nunca se le acabó'] },
+  { nombre: 'Ezequías', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rey de Judá', 'Dios le dio 15 años más de vida', 'la sombra retrocedió diez gradas', 'oró de cara a la pared', 'el profeta Isaías lo visitó'] },
+  { nombre: 'Josías', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['fue rey a los 8 años', 'en su tiempo encontraron el libro de la ley', 'rey de Judá', 'rasgó sus vestiduras', 'hizo grandes reformas'] },
+  { nombre: 'Amán', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['enemigo de los judíos', 'quería que todos se inclinaran ante él', 'mandó levantar una estaca', 'terminó en su propia estaca', 'odiaba a Mardoqueo'] },
+  { nombre: 'Belsasar', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rey de Babilonia', 'vio una mano escribir en la pared', 'usó las copas del templo en un banquete', 'Daniel le interpretó el mensaje', 'murió esa misma noche'] },
+  { nombre: 'Darío', testamento: 'AT', genero: 'M', dificultad: 'Difícil', pistas: ['rey medo', 'echó a Daniel al foso de los leones', 'no pudo dormir esa noche', 'firmó una ley que no se podía cambiar', 'se alegró al ver a Daniel vivo'] },
+  { nombre: 'Zacarías', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['sacerdote', 'quedó mudo', 'esposo de Elisabet', 'padre de Juan el Bautista', 'vio al ángel Gabriel en el templo'] },
+  { nombre: 'Simeón', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['anciano en el templo', 'tomó al bebé Jesús en brazos', 'el Espíritu le prometió ver al Mesías', 'dijo «ahora despides a tu siervo en paz»', 'bendijo a José y María'] },
+  { nombre: 'Jairo', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['jefe de la sinagoga', 'su hija de 12 años murió', 'Jesús dijo «Talita cum»', 'se arrojó a los pies de Jesús', 'su hija volvió a vivir'] },
+  { nombre: 'Barrabás', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['preso famoso', 'liberado en lugar de Jesús', 'la multitud pidió su libertad', 'estaba preso por rebelión y homicidio', 'Pilato lo soltó'] },
+  { nombre: 'Caifás', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['sumo sacerdote', 'juzgó a Jesús', 'yerno de Anás', 'dijo que convenía que uno muriera por el pueblo', 'rasgó sus vestiduras'] },
+  { nombre: 'Natanael', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['estaba debajo de la higuera', 'dijo «¿De Nazaret puede salir algo bueno?»', 'Felipe lo llevó a Jesús', 'Jesús dijo que en él no había engaño', 'era de Caná de Galilea'] },
+  { nombre: 'Simón de Cirene', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['ayudó a llevar la cruz', 'venía del campo', 'padre de Alejandro y Rufo', 'era de Cirene', 'lo obligaron los soldados'] },
+  { nombre: 'José de Arimatea', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['hombre rico', 'pidió el cuerpo de Jesús', 'lo puso en su sepulcro nuevo', 'miembro del Consejo', 'discípulo en secreto'] },
+  { nombre: 'El centurión de Capernaúm', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['soldado romano', 'tenía un siervo enfermo', 'dijo «no merezco que entres bajo mi techo»', 'Jesús elogió su gran fe', 'tenía soldados a su mando'] },
+  { nombre: 'Dorcas', testamento: 'NT', genero: 'F', dificultad: 'Difícil', pistas: ['también llamada Tabita', 'hacía ropa para las viudas', 'vivía en Jope', 'Pedro la resucitó', 'llena de buenas obras'] },
+  { nombre: 'Silas', testamento: 'NT', genero: 'M', dificultad: 'Difícil', pistas: ['compañero de Pablo', 'cantó en la cárcel de Filipos', 'hubo un terremoto', 'viajó en el segundo viaje misionero', 'ciudadano romano'] },
+  { nombre: 'Enoc', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['vivió 365 años', 'caminó fielmente con Dios', 'no murió: Dios se lo llevó', 'padre de Matusalén', 'bisabuelo de Noé'] },
+  { nombre: 'Melquisedec', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['rey de Salén', 'sacerdote del Dios altísimo', 'trajo pan y vino', 'bendijo a Abram', 'Abram le dio el diezmo'] },
+  { nombre: 'Nimrod', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['gran cazador', 'bisnieto de Noé', 'fundó ciudades', 'su reino comenzó en Babel', '«valiente cazador ante el Señor»'] },
+  { nombre: 'Labán', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['tío de Jacob', 'engañó a Jacob en su boda', 'padre de Raquel y Lea', 'hermano de Rebeca', 'vivía en Jarán'] },
+  { nombre: 'Judá', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['cuarto hijo de Jacob y Lea', 'propuso vender a José', 'de su tribu vino el rey David', 'se ofreció como esclavo por Benjamín', 'su tribu tiene un león como símbolo'] },
+  { nombre: 'Rubén', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['hijo mayor de Jacob', 'quiso salvar a José del pozo', 'perdió su primogenitura', 'hijo de Lea', 'rasgó su ropa al no encontrar a José'] },
+  { nombre: 'Séfora', testamento: 'AT', genero: 'F', dificultad: 'Muy difícil', pistas: ['esposa de Moisés', 'hija de Jetro', 'la conoció junto a un pozo', 'madre de Guersón', 'madianita'] },
+  { nombre: 'Coré', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['se rebeló contra Moisés', 'la tierra se lo tragó', 'levita', 'envidiaba el sacerdocio de Aarón', 'sus descendientes escribieron salmos'] },
+  { nombre: 'Acán', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['robó oro y un manto en Jericó', 'lo escondió bajo su carpa', 'causó la derrota en Hai', 'de la tribu de Judá', 'fue descubierto echando suertes'] },
+  { nombre: 'Aod', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['juez zurdo', 'escondió una espada en el muslo', 'mató al gordo rey Eglón', 'de la tribu de Benjamín', 'libró a Israel de Moab'] },
+  { nombre: 'Barac', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['general en tiempos de Débora', 'no quiso ir sin Débora', 'venció a Sísara', 'juntó su ejército en el monte Tabor', 'aparece en Hebreos 11'] },
+  { nombre: 'Jefté', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['juez de Israel', 'hizo un voto apresurado', 'sus hermanos lo echaron de casa', 'venció a los amonitas', 'su hija salió a recibirlo'] },
+  { nombre: 'Mical', testamento: 'AT', genero: 'F', dificultad: 'Muy difícil', pistas: ['hija de Saúl', 'esposa de David', 'ayudó a David a escapar por una ventana', 'puso un ídolo en la cama', 'se burló de David cuando bailó'] },
+  { nombre: 'Mefiboset', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['hijo de Jonatán', 'cojo de ambos pies', 'comía en la mesa del rey David', 'nieto de Saúl', 'se le cayó a su nodriza de niño'] },
+  { nombre: 'Guiezi', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['criado de Eliseo', 'mintió para recibir regalos', 'le dio lepra', 'pidió plata a Naamán', 'corrió detrás del carro de Naamán'] },
+  { nombre: 'Joás', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['fue rey a los siete años', 'lo escondieron en el templo de niño', 'su tía lo salvó', 'el sacerdote Joyadá lo instruyó', 'reparó el templo'] },
+  { nombre: 'Roboán', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['hijo de Salomón', 'no escuchó a los ancianos', 'el reino se dividió en su tiempo', 'rey de Judá', '«si mi padre los castigaba con vara, yo lo haré con látigo»'] },
+  { nombre: 'Vasti', testamento: 'AT', genero: 'F', dificultad: 'Muy difícil', pistas: ['reina que no quiso presentarse ante el rey', 'esposa de Asuero', 'fue reemplazada por Ester', 'reina persa', 'el rey se enfureció con ella'] },
+  { nombre: 'Ciro', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['rey de Persia', 'permitió volver a los judíos', 'Isaías lo llamó «ungido»', 'decretó reconstruir el templo', 'devolvió los utensilios del templo'] },
+  { nombre: 'Baruc', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['escriba de Jeremías', 'escribió el rollo que el rey quemó', 'hijo de Nerías', 'lo volvió a escribir', 'fiel ayudante del profeta'] },
+  { nombre: 'Oseas', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['profeta', 'se casó con Gómer', 'su esposa le fue infiel', 'su libro es el primero de los profetas menores', 'mostró el amor fiel de Dios'] },
+  { nombre: 'Amós', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['profeta', 'pastor y cultivador de higueras', 'de Tecoa', 'vio una plomada', 'habló mucho de justicia'] },
+  { nombre: 'Miqueas', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['profeta', 'anunció que el Mesías nacería en Belén', 'de Moréset', '«practicar la justicia, amar la misericordia»', '«humillarte ante tu Dios»'] },
+  { nombre: 'Habacuc', testamento: 'AT', genero: 'M', dificultad: 'Muy difícil', pistas: ['profeta', '«el justo vivirá por su fe»', 'se quejó con Dios', 'esperó en su puesto de vigilancia', 'alabó aunque la higuera no floreciera'] },
+  { nombre: 'Ana la profetisa', testamento: 'NT', genero: 'F', dificultad: 'Muy difícil', pistas: ['profetisa', 'viuda por muchos años', 'tenía 84 años', 'nunca salía del templo', 'habló del niño Jesús a todos'] },
+  { nombre: 'Herodías', testamento: 'NT', genero: 'F', dificultad: 'Muy difícil', pistas: ['esposa de Herodes Antipas', 'pidió la cabeza de Juan el Bautista', 'antes estaba casada con el hermano de Herodes', 'odiaba a Juan', 'su hija bailó en el banquete'] },
+  { nombre: 'Malco', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['siervo del sumo sacerdote', 'Pedro le cortó la oreja', 'Jesús lo sanó', 'estaba en el huerto la noche del arresto', 'su nombre aparece sólo en Juan'] },
+  { nombre: 'Matías', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['reemplazó a Judas', 'elegido echando suertes', 'completó los doce apóstoles', 'acompañó a Jesús desde el bautismo de Juan', 'aparece en Hechos 1'] },
+  { nombre: 'Ananías de Damasco', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['oró por Saulo', 'Saulo recuperó la vista', 'vivía en Damasco', 'tuvo miedo de ir', 'discípulo'] },
+  { nombre: 'Eutico', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['se durmió durante un sermón de Pablo', 'se cayó de una ventana', 'joven', 'cayó desde el tercer piso', 'Pablo lo abrazó y volvió a vivir'] },
+  { nombre: 'Apolos', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['de Alejandría', 'muy elocuente', 'Priscila y Aquila le enseñaron', 'predicó en Corinto', '«yo sembré, Apolos regó»'] },
+  { nombre: 'Priscila', testamento: 'NT', genero: 'F', dificultad: 'Muy difícil', pistas: ['esposa de Aquila', 'fabricaba tiendas', 'compañera de Pablo', 'enseñó a Apolos', 'vivió en Corinto y en Roma'] },
+  { nombre: 'Simón el mago', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['hechicero de Samaria', 'quiso comprar el poder del Espíritu', 'se bautizó', 'Pedro lo reprendió', 'asombraba a la gente'] },
+  { nombre: 'Félix', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['gobernador romano', 'tuvo preso a Pablo dos años', 'esperaba que Pablo le diera dinero', 'esposo de Drusila', 'tuvo miedo al oír del juicio'] },
+  { nombre: 'Agripa', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['rey', 'dijo «un poco más y me convences»', 'escuchó la defensa de Pablo', 'estaba con Berenice', 'dijo que Pablo podría quedar libre si no hubiera apelado al emperador'] },
+  { nombre: 'Onésimo', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['esclavo que huyó', 'Pablo lo envió de vuelta', 'su nombre significa «útil»', 'Filemón era su amo', 'se convirtió cuando Pablo estaba preso'] },
+  { nombre: 'Filemón', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['dueño de Onésimo', 'Pablo le escribió una carta', 'tenía una iglesia en su casa', 'colaborador de Pablo', 'Pablo le pidió recibir a su esclavo como hermano'] },
+  { nombre: 'Tito', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['colaborador de Pablo', 'era griego', 'quedó a cargo en Creta', 'recibió una carta', 'nombró ancianos en las iglesias'] },
+  { nombre: 'Juan Marcos', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['primo de Bernabé', 'abandonó a Pablo en el primer viaje', 'escribió un evangelio', 'en la casa de su madre oraban por Pedro', 'Pablo después dijo que le era útil'] },
+  { nombre: 'Gamaliel', testamento: 'NT', genero: 'M', dificultad: 'Muy difícil', pistas: ['maestro de la ley', 'fariseo', 'Pablo fue su alumno', 'aconsejó dejar en paz a los apóstoles', 'respetado por todo el pueblo'] },
+  { nombre: 'El faraón', testamento: 'AT', genero: 'M', dificultad: 'Fácil', pistas: ['rey de Egipto', 'no dejaba ir al pueblo', 'sufrió diez plagas', 'su ejército se ahogó en el mar', 'tenía el corazón endurecido'] },
+  { nombre: 'El hijo pródigo', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['pidió su herencia', 'gastó todo su dinero', 'cuidó cerdos', 'volvió a casa', 'su padre corrió a abrazarlo'] },
+  { nombre: 'El buen samaritano', testamento: 'NT', genero: 'M', dificultad: 'Fácil', pistas: ['ayudó a un herido', 'viajaba de Jerusalén a Jericó', 'lo llevó a una posada', 'pagó con dos monedas', 'un sacerdote y un levita pasaron de largo'] },
+  { nombre: 'El ángel Gabriel', testamento: 'NT', genero: 'M', dificultad: 'Mediano', pistas: ['ángel', 'visitó a María', 'le anunció a Zacarías el nacimiento de Juan', 'mensajero de Dios', 'dijo «no tengas miedo»'] },
+  { nombre: 'La esposa de Lot', testamento: 'AT', genero: 'F', dificultad: 'Mediano', pistas: ['miró hacia atrás', 'se convirtió en estatua de sal', 'huyó de Sodoma', 'su esposo era sobrino de Abraham', 'los ángeles le dijeron que no mirara'] },
+];
 
 /* ═══ DIBUJANDO LA BIBLIA (tipo Pictionary bíblico) ═══ */
 // 4 categorías con sus colores (estilo Pictionary).
@@ -16040,29 +15772,32 @@ function TabuController({
   const seleccionarRandom = async () => {
     if (juegosUsers.length === 0) return;
     const random = juegosUsers[Math.floor(Math.random() * juegosUsers.length)];
-    const card = TABU_CARDS[Math.floor(Math.random() * TABU_CARDS.length)];
+    const card = pickByNivel(TABU_CARDS, game?.nivel, game?.history);
     await db.ref(`sessions/${SID}/tabu`).update({
       active: true,
       gameState: 'playing',
       currentSpeaker: random.uid,
       currentCard: card,
+      history: [...(game?.history || []), card.nombre].slice(-25),
       roundStartTime: serverNow()
     });
   };
   const seleccionarManual = async uid => {
-    const card = TABU_CARDS[Math.floor(Math.random() * TABU_CARDS.length)];
+    const card = pickByNivel(TABU_CARDS, game?.nivel, game?.history);
     await db.ref(`sessions/${SID}/tabu`).update({
       active: true,
       gameState: 'playing',
       currentSpeaker: uid,
       currentCard: card,
+      history: [...(game?.history || []), card.nombre].slice(-25),
       roundStartTime: serverNow()
     });
   };
   const otraCarta = async () => {
-    const card = TABU_CARDS[Math.floor(Math.random() * TABU_CARDS.length)];
+    const card = pickByNivel(TABU_CARDS, game?.nivel, game?.history);
     await db.ref(`sessions/${SID}/tabu`).update({
       currentCard: card,
+      history: [...(game?.history || []), card.nombre].slice(-25),
       roundStartTime: serverNow()
     });
   };
@@ -16286,7 +16021,7 @@ function TabuController({
         letterSpacing: '.18em',
         marginBottom: 6
       }
-    }, currentCard.tipo), /*#__PURE__*/React.createElement("div", {
+    }, currentCard.tipo + (currentCard.dificultad ? ' · ' + currentCard.dificultad : '')), /*#__PURE__*/React.createElement("div", {
       style: {
         fontFamily: 'Barlow Condensed,sans-serif',
         fontWeight: 900,
@@ -16582,7 +16317,10 @@ function TabuController({
       flexDirection: 'column',
       gap: 10
     }
-  }, /*#__PURE__*/React.createElement("button", {
+  }, React.createElement(NivelSelector, {
+    value: game?.nivel,
+    onChange: v => db.ref(`sessions/${SID}/tabu`).update({ nivel: v })
+  }), /*#__PURE__*/React.createElement("button", {
     onClick: seleccionarRandom,
     disabled: juegosUsers.length === 0,
     style: {
@@ -16731,28 +16469,33 @@ function QuienSoyController({
   const seleccionarRandom = async () => {
     if (juegosUsers.length === 0) return;
     const random = juegosUsers[Math.floor(Math.random() * juegosUsers.length)];
-    const character = QUIEN_SOY_PERSONAJES[Math.floor(Math.random() * QUIEN_SOY_PERSONAJES.length)];
+    const character = pickByNivel(QUIEN_SOY_PERSONAJES, game?.nivel, game?.history);
     await db.ref(`sessions/${SID}/quiensoy`).update({
       active: true,
       gameState: 'playing',
       currentPlayer: random.uid,
       currentCharacter: character,
+      history: [...(game?.history || []), character.nombre].slice(-25),
       roundStartTime: serverNow()
     });
   };
   const seleccionarManual = async uid => {
-    const character = QUIEN_SOY_PERSONAJES[Math.floor(Math.random() * QUIEN_SOY_PERSONAJES.length)];
+    const character = pickByNivel(QUIEN_SOY_PERSONAJES, game?.nivel, game?.history);
     await db.ref(`sessions/${SID}/quiensoy`).update({
       active: true,
       gameState: 'playing',
       currentPlayer: uid,
       currentCharacter: character,
+      history: [...(game?.history || []), character.nombre].slice(-25),
       roundStartTime: serverNow()
     });
   };
   const otroPersonaje = async () => {
-    const character = QUIEN_SOY_PERSONAJES[Math.floor(Math.random() * QUIEN_SOY_PERSONAJES.length)];
-    await db.ref(`sessions/${SID}/quiensoy/currentCharacter`).set(character);
+    const character = pickByNivel(QUIEN_SOY_PERSONAJES, game?.nivel, game?.history);
+    await db.ref(`sessions/${SID}/quiensoy`).update({
+      currentCharacter: character,
+      history: [...(game?.history || []), character.nombre].slice(-25)
+    });
   };
   const adivinador = async uid => {
     const newScores = {
@@ -17039,7 +16782,7 @@ function QuienSoyController({
         letterSpacing: '.08em',
         textTransform: 'uppercase'
       }
-    }, character.genero === 'F' ? 'Mujer' : 'Hombre')), isAdmin && !isPlayer && /*#__PURE__*/React.createElement("button", {
+    }, (character.genero === 'F' ? 'Mujer' : 'Hombre') + (character.dificultad ? ' · ' + character.dificultad : ''))), isAdmin && !isPlayer && /*#__PURE__*/React.createElement("button", {
       onClick: () => setAdminRevealed(false),
       style: {
         marginTop: 14,
@@ -17373,7 +17116,10 @@ function QuienSoyController({
       flexDirection: 'column',
       gap: 10
     }
-  }, /*#__PURE__*/React.createElement("button", {
+  }, React.createElement(NivelSelector, {
+    value: game?.nivel,
+    onChange: v => db.ref(`sessions/${SID}/quiensoy`).update({ nivel: v })
+  }), /*#__PURE__*/React.createElement("button", {
     onClick: seleccionarRandom,
     disabled: juegosUsers.length === 0,
     style: {
@@ -19367,8 +19113,8 @@ function DibujaController({
 // resto adivina por el chat lateral o en voz alta.
 
 const PICTONARY_ROUND_SECONDS = 120; // 2 min para dibujar
-const PICTONARY_HARD_SECONDS = 180; // 3 min si la carta es Difícil
-const pictonarySeconds = (item) => (item && item.dificultad === 'Difícil') ? PICTONARY_HARD_SECONDS : PICTONARY_ROUND_SECONDS;
+const PICTONARY_HARD_SECONDS = 180; // 3 min si la carta es Difícil o Muy difícil
+const pictonarySeconds = (item) => (item && (item.dificultad === 'Difícil' || item.dificultad === 'Muy difícil')) ? PICTONARY_HARD_SECONDS : PICTONARY_ROUND_SECONDS;
 
 const PICTONARY_ITEMS = [
   { titulo: 'Belén', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Pesebre con una estrella grande encima', referencia: 'Lucas 2:4' },
@@ -19638,11 +19384,444 @@ const PICTONARY_ITEMS = [
   { titulo: 'Sellar el sepulcro', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Piedra con un sello/cordón y un guardia', referencia: 'Mateo 27:66' },
   { titulo: 'Exhortar', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona animando a otra con el dedo en alto', referencia: 'Hebreos 10:25' },
   { titulo: 'Discernir', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona con una balanza eligiendo entre dos caminos', referencia: '1 Corintios 2:14' },
+  // ── Ampliación 2026-12: más tarjetas en cada categoría y nivel "Muy difícil" (referencias NVI verificadas) ──
+  { titulo: 'El ángel Gabriel', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Ángel mensajero con grandes alas apareciendo de repente', referencia: 'Lucas 1:26' },
+  { titulo: 'Los Reyes Magos', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Tres hombres con coronas en camellos siguiendo una estrella', referencia: 'Mateo 2:1' },
+  { titulo: 'El faraón', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Rey egipcio con tocado a rayas y pirámides atrás', referencia: 'Éxodo 5:1' },
+  { titulo: 'José el carpintero', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Hombre con barba, serrucho y una mesa de madera', referencia: 'Mateo 13:55' },
+  { titulo: 'La serpiente del Edén', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Serpiente enroscada en un árbol hablándole a una mujer', referencia: 'Génesis 3:1' },
+  { titulo: 'Los doce discípulos', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Doce personitas en fila junto a Jesús', referencia: 'Mateo 10:1' },
+  { titulo: 'Tomás', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Hombre poniendo el dedo en la herida de la mano de Jesús', referencia: 'Juan 20:27' },
+  { titulo: 'El buen pastor', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Pastor con cayado cargando una oveja y cuidando al rebaño', referencia: 'Juan 10:11' },
+  { titulo: 'Los soldados romanos', categoria: 'Personajes', dificultad: 'Fácil', pista: 'Soldados con casco, escudo y lanza', referencia: 'Juan 19:2' },
+  { titulo: 'Samuel', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Profeta anciano derramando aceite sobre la cabeza de un joven pastor', referencia: '1 Samuel 16:13' },
+  { titulo: 'El rey Saúl', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Rey muy alto escondido entre las maletas', referencia: '1 Samuel 10:22' },
+  { titulo: 'Rebeca', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Joven con un cántaro dando de beber a camellos', referencia: 'Génesis 24:15' },
+  { titulo: 'Raquel', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Joven pastora con ovejas junto a un pozo', referencia: 'Génesis 29:9' },
+  { titulo: 'Lot', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Hombre huyendo de una ciudad en llamas con sus hijas', referencia: 'Génesis 19:16' },
+  { titulo: 'La esposa de Lot', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Mujer convertida en estatua de sal mirando hacia atrás', referencia: 'Génesis 19:26' },
+  { titulo: 'Jonatán', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Príncipe disparando flechas como señal para su mejor amigo', referencia: '1 Samuel 20:42' },
+  { titulo: 'La reina de Sabá', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Reina con camellos cargados de regalos visitando a un rey', referencia: '1 Reyes 10:1' },
+  { titulo: 'Sadrac, Mesac y Abednego', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Tres jóvenes caminando tranquilos dentro de un horno', referencia: 'Daniel 3:23' },
+  { titulo: 'Noemí', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Señora mayor caminando de regreso a casa con su nuera', referencia: 'Rut 1:22' },
+  { titulo: 'Mateo', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Cobrador de impuestos dejando su mesa llena de monedas', referencia: 'Mateo 9:9' },
+  { titulo: 'Andrés', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Pescador llevando a su hermano a conocer a Jesús', referencia: 'Juan 1:41' },
+  { titulo: 'El apóstol Juan', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Pescador joven, hermano de Jacobo, dejando la barca de su padre', referencia: 'Mateo 4:21' },
+  { titulo: 'Elisabet', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Señora mayor embarazada saludando a una joven', referencia: 'Lucas 1:41' },
+  { titulo: 'El buen ladrón', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Hombre en una cruz al lado de Jesús mirándolo con esperanza', referencia: 'Lucas 23:42' },
+  { titulo: 'El joven rico', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Joven con bolsas de dinero alejándose triste', referencia: 'Mateo 19:22' },
+  { titulo: 'Bartimeo', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Ciego sentado al borde del camino gritando', referencia: 'Marcos 10:46' },
+  { titulo: 'Miriam', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Mujer tocando una pandereta y bailando junto al mar', referencia: 'Éxodo 15:20' },
+  { titulo: 'Los fariseos', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Hombres serios con mantos largos y rollos en la frente orando en la esquina', referencia: 'Mateo 23:5' },
+  { titulo: 'Los filisteos', categoria: 'Personajes', dificultad: 'Mediano', pista: 'Ejército enemigo acampado en un cerro con un gigante al frente', referencia: '1 Samuel 17:1' },
+  { titulo: 'Agar', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer con un niño en el desierto junto a un pozo', referencia: 'Génesis 21:17' },
+  { titulo: 'Ismael', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Joven arquero en el desierto', referencia: 'Génesis 21:20' },
+  { titulo: 'Lea', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Novia con velo que sorprende al novio a la mañana siguiente', referencia: 'Génesis 29:25' },
+  { titulo: 'Benjamín', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hermano menor con una copa de plata dentro de su costal', referencia: 'Génesis 44:12' },
+  { titulo: 'Enoc', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre caminando con Dios que desaparece hacia el cielo', referencia: 'Génesis 5:24' },
+  { titulo: 'Jetro', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Sacerdote de Madián dando consejos a su yerno', referencia: 'Éxodo 18:1' },
+  { titulo: 'Caleb', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Anciano fuerte pidiendo una montaña como herencia', referencia: 'Josué 14:13' },
+  { titulo: 'Jael', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer con un martillo y una estaca dentro de una tienda', referencia: 'Jueces 4:21' },
+  { titulo: 'Booz', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Dueño de un campo de trigo mirando a una espigadora', referencia: 'Rut 2:1' },
+  { titulo: 'Elí', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Sacerdote anciano sentado junto a la puerta del templo', referencia: '1 Samuel 1:9' },
+  { titulo: 'Ana, madre de Samuel', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer orando y llorando en el templo', referencia: '1 Samuel 1:10' },
+  { titulo: 'Abigail', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer en un burro llevando comida para calmar a un guerrero', referencia: '1 Samuel 25:18' },
+  { titulo: 'Betsabé', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer bañándose vista desde la azotea de un palacio', referencia: '2 Samuel 11:3' },
+  { titulo: 'Natán', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Profeta señalando al rey con el dedo: "¡Tú eres ese hombre!"', referencia: '2 Samuel 12:7' },
+  { titulo: 'Absalón', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Joven colgado de un árbol por su larga cabellera', referencia: '2 Samuel 18:9' },
+  { titulo: 'Acab', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Rey caprichoso y enojado porque quiere el viñedo de otro', referencia: '1 Reyes 21:4' },
+  { titulo: 'Jezabel', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Reina malvada maquillada asomada a una ventana', referencia: '2 Reyes 9:30' },
+  { titulo: 'La viuda de Sarepta', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer con poca harina y aceite atendiendo a un profeta', referencia: '1 Reyes 17:10' },
+  { titulo: 'Naamán', categoria: 'Personajes', dificultad: 'Difícil', pista: 'General con manchas en la piel sumergiéndose en un río', referencia: '2 Reyes 5:14' },
+  { titulo: 'Esdras', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Escriba leyendo un gran rollo de la ley ante el pueblo', referencia: 'Nehemías 8:5' },
+  { titulo: 'Nehemías', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Copero del rey que reconstruye una muralla', referencia: 'Nehemías 1:1' },
+  { titulo: 'Mardoqueo', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre paseado en el caballo del rey con ropa real', referencia: 'Ester 6:11' },
+  { titulo: 'Amán', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre orgulloso furioso porque alguien no se inclina ante él', referencia: 'Ester 3:5' },
+  { titulo: 'El rey Darío', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Rey preocupado que no puede dormir pensando en su amigo', referencia: 'Daniel 6:18' },
+  { titulo: 'Zacarías, padre de Juan', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Sacerdote mudo escribiendo un nombre en una tablilla', referencia: 'Lucas 1:63' },
+  { titulo: 'Simeón', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Anciano en el templo sosteniendo a un bebé en brazos', referencia: 'Lucas 2:28' },
+  { titulo: 'Jairo', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Jefe de sinagoga arrodillado pidiendo por su hija', referencia: 'Marcos 5:22' },
+  { titulo: 'Natanael', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre sentado bajo una higuera', referencia: 'Juan 1:48' },
+  { titulo: 'Simón de Cirene', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre ayudando a cargar la cruz de Jesús', referencia: 'Marcos 15:21' },
+  { titulo: 'José de Arimatea', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre rico envolviendo un cuerpo en una sábana junto a una tumba', referencia: 'Mateo 27:57' },
+  { titulo: 'El centurión', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Soldado romano con casco pidiendo sanidad para su siervo', referencia: 'Mateo 8:5' },
+  { titulo: 'Felipe el evangelista', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Hombre corriendo junto a un carro', referencia: 'Hechos 8:30' },
+  { titulo: 'El eunuco etíope', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Funcionario leyendo un rollo sentado en su carro', referencia: 'Hechos 8:27' },
+  { titulo: 'Lidia', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Vendedora de telas púrpuras junto a un río', referencia: 'Hechos 16:14' },
+  { titulo: 'Silas', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Misionero viajando con Pablo por los caminos', referencia: 'Hechos 15:40' },
+  { titulo: 'Dorcas', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Mujer cosiendo túnicas para las viudas', referencia: 'Hechos 9:36' },
+  { titulo: 'Ananías y Safira', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Pareja escondiendo una bolsa de dinero detrás de la espalda', referencia: 'Hechos 5:1' },
+  { titulo: 'El carcelero de Filipos', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Guardia con llaves ante una cárcel abierta por un terremoto', referencia: 'Hechos 16:27' },
+  { titulo: 'Lucas el médico', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Doctor escribiendo un libro', referencia: 'Colosenses 4:14' },
+  { titulo: 'Santiago (Jacobo)', categoria: 'Personajes', dificultad: 'Difícil', pista: 'Pescador hijo de Zebedeo, hermano de Juan', referencia: 'Mateo 4:21' },
+  { titulo: 'Set', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Tercer hijo de Adán y Eva', referencia: 'Génesis 4:25' },
+  { titulo: 'Tubal Caín', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Herrero martillando bronce y hierro en un yunque', referencia: 'Génesis 4:22' },
+  { titulo: 'Jubal', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre tocando el arpa y la flauta', referencia: 'Génesis 4:21' },
+  { titulo: 'Nimrod', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Gran cazador con arco', referencia: 'Génesis 10:9' },
+  { titulo: 'Rubén', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hermano mayor que vuelve al pozo y no encuentra a su hermano', referencia: 'Génesis 37:29' },
+  { titulo: 'Séfora', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hija del sacerdote de Madián junto a un pozo con ovejas', referencia: 'Éxodo 2:21' },
+  { titulo: 'Coré', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre rebelde y la tierra abriéndose bajo sus pies', referencia: 'Números 16:32' },
+  { titulo: 'Acán', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre escondiendo oro y un manto bajo su tienda', referencia: 'Josué 7:21' },
+  { titulo: 'Aod', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Juez zurdo con una espada escondida en el muslo', referencia: 'Jueces 3:21' },
+  { titulo: 'Barac', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'General que no quiere ir a la guerra si no va Débora', referencia: 'Jueces 4:8' },
+  { titulo: 'Jefté', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Juez que hace una promesa apresurada', referencia: 'Jueces 11:30' },
+  { titulo: 'Mical', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Esposa que descuelga a su esposo por una ventana', referencia: '1 Samuel 19:12' },
+  { titulo: 'La adivina de Endor', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Mujer misteriosa con una vela de noche ante un rey disfrazado', referencia: '1 Samuel 28:7' },
+  { titulo: 'Mefiboset', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre cojo comiendo en la mesa del rey', referencia: '2 Samuel 9:13' },
+  { titulo: 'Joab', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'General con tres lanzas junto a un árbol', referencia: '2 Samuel 18:14' },
+  { titulo: 'Uza', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre que toca el arca cuando los bueyes tropiezan', referencia: '2 Samuel 6:6' },
+  { titulo: 'Roboán', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey joven que escucha a sus amigos y no a los ancianos', referencia: '1 Reyes 12:14' },
+  { titulo: 'Jeroboán', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey que pone dos becerros de oro', referencia: '1 Reyes 12:28' },
+  { titulo: 'Guiezi', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Sirviente que corre a pedir plata y termina con lepra', referencia: '2 Reyes 5:27' },
+  { titulo: 'La sunamita', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Mujer que prepara un cuartito con cama, mesa y lámpara para un profeta', referencia: '2 Reyes 4:25' },
+  { titulo: 'Joás, el rey niño', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Niño de siete años con una corona', referencia: '2 Reyes 11:21' },
+  { titulo: 'Ezequías', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey enfermo orando de cara a la pared', referencia: '2 Reyes 20:1' },
+  { titulo: 'Josías', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey de ocho años que encuentra el libro de la ley', referencia: '2 Reyes 22:1' },
+  { titulo: 'Jehú', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hombre manejando su carro a toda velocidad como un loco', referencia: '2 Reyes 9:20' },
+  { titulo: 'El rey Asuero', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey extendiendo su cetro de oro hacia una reina', referencia: 'Ester 1:1' },
+  { titulo: 'Ciro', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey persa que manda reconstruir el templo', referencia: 'Esdras 1:1' },
+  { titulo: 'Zorobabel', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Líder poniendo los cimientos del templo', referencia: 'Esdras 3:8' },
+  { titulo: 'Baruc', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Escriba copiando las palabras que le dicta un profeta', referencia: 'Jeremías 36:4' },
+  { titulo: 'Ebedmélec', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Etíope sacando a un profeta de la cisterna con sogas', referencia: 'Jeremías 38:11' },
+  { titulo: 'Oseas', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Profeta que se casa por orden de Dios con una mujer infiel', referencia: 'Oseas 1:2' },
+  { titulo: 'Amós', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Pastor y cultivador de higos llamado a profetizar', referencia: 'Amós 7:14' },
+  { titulo: 'Miqueas', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Profeta que anuncia que el Mesías nacerá en Belén', referencia: 'Miqueas 1:1' },
+  { titulo: 'Ana la profetisa', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Anciana viuda que oraba día y noche en el templo', referencia: 'Lucas 2:36' },
+  { titulo: 'Herodías', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Mujer que pide la cabeza de Juan en una bandeja', referencia: 'Marcos 6:19' },
+  { titulo: 'Malco', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Siervo del sumo sacerdote al que le cortan la oreja', referencia: 'Juan 18:10' },
+  { titulo: 'Matías', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Discípulo elegido echando suertes para reemplazar a Judas', referencia: 'Hechos 1:26' },
+  { titulo: 'Juan Marcos', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Joven que abandona el viaje misionero y vuelve a casa', referencia: 'Hechos 15:37' },
+  { titulo: 'Priscila y Aquila', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Pareja fabricando tiendas de campaña', referencia: 'Hechos 18:2' },
+  { titulo: 'Apolos', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Predicador elocuente de Alejandría', referencia: 'Hechos 18:24' },
+  { titulo: 'Simón el mago', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Hechicero ofreciendo dinero a cambio del poder del Espíritu', referencia: 'Hechos 8:18' },
+  { titulo: 'Félix', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Gobernador romano que escucha a Pablo y siente miedo', referencia: 'Hechos 24:25' },
+  { titulo: 'El rey Agripa', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Rey que dice "un poco más y me convences"', referencia: 'Hechos 26:28' },
+  { titulo: 'Onésimo', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Esclavo que huyó y vuelve con una carta de Pablo', referencia: 'Filemón 1:10' },
+  { titulo: 'Tito', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Joven pastor encargado de la isla de Creta', referencia: 'Tito 1:5' },
+  { titulo: 'Los veinticuatro ancianos', categoria: 'Personajes', dificultad: 'Muy difícil', pista: 'Ancianos vestidos de blanco con coronas de oro alrededor de un trono', referencia: 'Apocalipsis 4:10' },
+  { titulo: 'El río Nilo', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Río largo con juncos, cocodrilos y una canasta', referencia: 'Éxodo 2:3' },
+  { titulo: 'El cielo', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Nubes, ángeles y un trono brillante', referencia: 'Apocalipsis 4:1' },
+  { titulo: 'La tumba vacía', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Cueva con la piedra corrida y vendas dentro', referencia: 'Lucas 24:2' },
+  { titulo: 'La tierra prometida', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Tierra que fluye leche y miel, con racimos de uva', referencia: 'Éxodo 3:8' },
+  { titulo: 'Galilea', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Región de lagos y cerros con barcas de pescadores', referencia: 'Mateo 4:23' },
+  { titulo: 'La cárcel', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Celda con barrotes y cadenas', referencia: 'Hechos 16:23' },
+  { titulo: 'El horno de fuego', categoria: 'Lugares', dificultad: 'Fácil', pista: 'Horno enorme con llamas altísimas', referencia: 'Daniel 3:6' },
+  { titulo: 'Roma', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Ciudad imperial con columnas y soldados romanos', referencia: 'Hechos 28:16' },
+  { titulo: 'Betania', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Casita de los amigos de Jesús: Marta, María y Lázaro', referencia: 'Juan 11:1' },
+  { titulo: 'Caná de Galilea', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Pueblo en fiesta de bodas con tinajas de agua', referencia: 'Juan 2:1' },
+  { titulo: 'El pozo de Jacob', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Pozo de piedra con una mujer y su cántaro al mediodía', referencia: 'Juan 4:6' },
+  { titulo: 'El foso de los leones', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Hoyo profundo lleno de leones', referencia: 'Daniel 6:16' },
+  { titulo: 'El vientre del gran pez', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Hombre sentado dentro de un pez enorme', referencia: 'Jonás 1:17' },
+  { titulo: 'La sinagoga', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Edificio con un rollo abierto y bancos', referencia: 'Lucas 4:16' },
+  { titulo: 'El tabernáculo', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Gran tienda de campaña con un patio y un altar', referencia: 'Éxodo 40:34' },
+  { titulo: 'Judea', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Región montañosa con Jerusalén al centro', referencia: 'Mateo 2:1' },
+  { titulo: 'La cisterna de José', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Pozo seco con un joven adentro', referencia: 'Génesis 37:24' },
+  { titulo: 'La ciudad de David', categoria: 'Lugares', dificultad: 'Mediano', pista: 'Pueblito con una estrella brillando encima', referencia: 'Lucas 2:11' },
+  { titulo: 'Atenas', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Ciudad con templos griegos y un altar "al dios desconocido"', referencia: 'Hechos 17:16' },
+  { titulo: 'Malta', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Isla donde llegan náufragos y una víbora sale del fuego', referencia: 'Hechos 28:1' },
+  { titulo: 'Jope', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Puerto donde un profeta toma un barco para huir', referencia: 'Jonás 1:3' },
+  { titulo: 'Tarso', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Ciudad natal de Saulo', referencia: 'Hechos 9:11' },
+  { titulo: 'Jarán', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Ciudad de donde Abram sale con sus camellos', referencia: 'Génesis 12:4' },
+  { titulo: 'Moab', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Tierra lejana de donde vino Rut', referencia: 'Rut 1:4' },
+  { titulo: 'Susa', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Palacio persa donde vivió la reina Ester', referencia: 'Ester 1:2' },
+  { titulo: 'El monte Moria', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Monte con un altar, leña y un carnero enredado en un arbusto', referencia: 'Génesis 22:2' },
+  { titulo: 'El monte Sion', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Monte con la ciudad de David en la cima', referencia: 'Salmo 48:2' },
+  { titulo: 'Horeb', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Monte de Dios donde ardía una zarza', referencia: 'Éxodo 3:1' },
+  { titulo: 'El Líbano', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Montañas con cedros gigantes', referencia: '1 Reyes 5:6' },
+  { titulo: 'Betsaida', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Pueblo de pescadores a orillas del lago', referencia: 'Juan 1:44' },
+  { titulo: 'Tiro y Sidón', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Dos ciudades puerto junto al mar con barcos', referencia: 'Mateo 11:21' },
+  { titulo: 'El estanque de Siloé', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Ciego lavándose los ojos en un estanque', referencia: 'Juan 9:7' },
+  { titulo: 'Engadi', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Cueva donde un hombre corta el borde del manto del rey', referencia: '1 Samuel 24:1' },
+  { titulo: 'El Lugar Santísimo', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Cuarto detrás de una cortina con el arca dorada', referencia: 'Hebreos 9:3' },
+  { titulo: 'La nueva Jerusalén', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Ciudad de oro bajando del cielo con doce puertas', referencia: 'Apocalipsis 21:2' },
+  { titulo: 'El río Éufrates', categoria: 'Lugares', dificultad: 'Difícil', pista: 'Gran río que pasa por Babilonia', referencia: 'Génesis 2:14' },
+  { titulo: 'Mara', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Aguas amargas que se vuelven dulces con un trozo de madera', referencia: 'Éxodo 15:23' },
+  { titulo: 'Elim', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Oasis con doce manantiales y setenta palmeras', referencia: 'Éxodo 15:27' },
+  { titulo: 'Refidín', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Campamento sin agua donde Moisés golpea la roca', referencia: 'Éxodo 17:1' },
+  { titulo: 'Guilgal', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Doce piedras amontonadas junto al Jordán', referencia: 'Josué 4:19' },
+  { titulo: 'Hai', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Ciudad pequeña tomada con una emboscada', referencia: 'Josué 8:1' },
+  { titulo: 'Gabaón', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Lugar donde el sol se detuvo en el cielo', referencia: 'Josué 10:12' },
+  { titulo: 'Siló', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Pueblo donde estaba el tabernáculo y Ana oró', referencia: '1 Samuel 1:3' },
+  { titulo: 'Gat', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Ciudad filistea de donde venía el gigante', referencia: '1 Samuel 17:4' },
+  { titulo: 'El arroyo de Querit', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Arroyo donde los cuervos le traen comida a un profeta', referencia: '1 Reyes 17:3' },
+  { titulo: 'El monte Tabor', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Monte redondo donde se reúne el ejército de Barac', referencia: 'Jueces 4:6' },
+  { titulo: 'El monte Gilboa', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Monte donde cayó el rey Saúl en batalla', referencia: '1 Samuel 31:1' },
+  { titulo: 'El monte Hermón', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Monte nevado de donde baja el rocío', referencia: 'Salmo 133:3' },
+  { titulo: 'La cueva de Macpela', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Cueva donde fueron sepultados Abraham y Sara', referencia: 'Génesis 23:19' },
+  { titulo: 'La cueva de Adulán', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Cueva donde David se esconde con 400 hombres', referencia: '1 Samuel 22:1' },
+  { titulo: 'El arroyo de Jaboc', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Arroyo de noche donde un hombre lucha hasta el amanecer', referencia: 'Génesis 32:22' },
+  { titulo: 'Naín', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Pueblo donde un cortejo fúnebre se detiene en la puerta', referencia: 'Lucas 7:11' },
+  { titulo: 'Chipre', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Isla donde Bernabé y Saulo predican', referencia: 'Hechos 13:4' },
+  { titulo: 'Tesalónica', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Ciudad con una sinagoga y un alboroto en la calle', referencia: 'Hechos 17:1' },
+  { titulo: 'El Areópago', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Colina de piedra donde los filósofos debaten', referencia: 'Hechos 17:22' },
+  { titulo: 'Laodicea', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Iglesia tibia: ni fría ni caliente', referencia: 'Apocalipsis 3:14' },
+  { titulo: 'Armagedón', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Gran campo de batalla final', referencia: 'Apocalipsis 16:16' },
+  { titulo: 'El lago de fuego', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Lago de lava ardiente', referencia: 'Apocalipsis 20:10' },
+  { titulo: 'Betfagé', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Aldea donde los discípulos buscan un burrito atado', referencia: 'Mateo 21:1' },
+  { titulo: 'La puerta Hermosa', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Puerta enorme del templo donde un cojo pedía limosna', referencia: 'Hechos 3:2' },
+  { titulo: 'El campo de sangre', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Campo comprado con 30 monedas de plata', referencia: 'Hechos 1:19' },
+  { titulo: 'El río Tigris', categoria: 'Lugares', dificultad: 'Muy difícil', pista: 'Uno de los cuatro ríos que salían del Edén', referencia: 'Génesis 2:14' },
+  { titulo: 'El arcoíris', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Arcoíris sobre un barco en una montaña', referencia: 'Génesis 9:13' },
+  { titulo: 'El fruto prohibido', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Árbol con una fruta mordida', referencia: 'Génesis 3:6' },
+  { titulo: 'La cesta de Moisés', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Cesta flotando entre juncos en un río', referencia: 'Éxodo 2:3' },
+  { titulo: 'Las cinco piedras de David', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Cinco piedras lisas junto a una honda', referencia: '1 Samuel 17:40' },
+  { titulo: 'El pesebre', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Comedero de madera con paja y un bebé', referencia: 'Lucas 2:7' },
+  { titulo: 'Las sandalias', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Un par de sandalias frente a una zarza que arde', referencia: 'Éxodo 3:5' },
+  { titulo: 'El gallo', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Gallo cantando al amanecer', referencia: 'Mateo 26:74' },
+  { titulo: 'Las ranas', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Ranas por todas partes: camas, hornos y platos', referencia: 'Éxodo 8:6' },
+  { titulo: 'El camello', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Camello intentando pasar por el ojo de una aguja', referencia: 'Mateo 19:24' },
+  { titulo: 'Los cerdos', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Cerdos comiendo en el barro junto a un joven hambriento', referencia: 'Lucas 15:15' },
+  { titulo: 'Las ramas de palma', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Gente agitando hojas de palmera', referencia: 'Juan 12:13' },
+  { titulo: 'La piedra del sepulcro', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Piedra redonda gigante corrida de la entrada de una cueva', referencia: 'Mateo 28:2' },
+  { titulo: 'El león', categoria: 'Objetos', dificultad: 'Fácil', pista: 'León rugiendo con la boca abierta', referencia: 'Jueces 14:5' },
+  { titulo: 'El oso', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Oso grande y peludo enfrentando a un pastorcito', referencia: '1 Samuel 17:34' },
+  { titulo: 'El sol y la luna', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Un sol grande y una luna con estrellas', referencia: 'Génesis 1:16' },
+  { titulo: 'La sal', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Salero derramando sal', referencia: 'Mateo 5:13' },
+  { titulo: 'La hoja de olivo', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Paloma con una ramita de olivo en el pico', referencia: 'Génesis 8:11' },
+  { titulo: 'El trono de Dios', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Trono brillante rodeado de un arcoíris', referencia: 'Apocalipsis 4:2' },
+  { titulo: 'Las cadenas', categoria: 'Objetos', dificultad: 'Fácil', pista: 'Cadenas rotas cayendo de unas manos', referencia: 'Hechos 12:7' },
+  { titulo: 'La corona de vida', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Corona de laurel brillante', referencia: 'Apocalipsis 2:10' },
+  { titulo: 'Las doce canastas', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Doce canastas llenas de pan sobrante', referencia: 'Mateo 14:20' },
+  { titulo: 'El cuervo', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Ave negra volando con pan en el pico', referencia: '1 Reyes 17:6' },
+  { titulo: 'Las langostas', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Nube de saltamontes comiéndose los campos', referencia: 'Éxodo 10:14' },
+  { titulo: 'La higuera', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Árbol con hojas grandes y sin fruto', referencia: 'Marcos 11:13' },
+  { titulo: 'La vid y las ramas', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Planta de uvas con ramas unidas al tronco', referencia: 'Juan 15:5' },
+  { titulo: 'La semilla de mostaza', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Semilla diminuta que crece hasta ser un árbol con pájaros', referencia: 'Mateo 13:31' },
+  { titulo: 'La perla de gran valor', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Perla enorme dentro de una concha', referencia: 'Mateo 13:46' },
+  { titulo: 'La moneda perdida', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Una moneda escondida bajo un mueble y una lámpara encendida', referencia: 'Lucas 15:8' },
+  { titulo: 'Las dos moneditas de la viuda', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Dos monedas pequeñas cayendo en la caja de ofrendas', referencia: 'Marcos 12:42' },
+  { titulo: 'Las llaves del reino', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Llavero con dos llaves grandes', referencia: 'Mateo 16:19' },
+  { titulo: 'La armadura de Dios', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Soldado con casco, escudo, espada y cinturón', referencia: 'Efesios 6:11' },
+  { titulo: 'El escudo de la fe', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Escudo que detiene flechas encendidas', referencia: 'Efesios 6:16' },
+  { titulo: 'Los clavos', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Clavos grandes y un martillo', referencia: 'Juan 20:25' },
+  { titulo: 'El arco y las flechas', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Arco tensado disparando flechas', referencia: '1 Samuel 20:20' },
+  { titulo: 'El cabello de Sansón', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Cabellera larga con siete trenzas', referencia: 'Jueces 16:13' },
+  { titulo: 'La estatua de oro', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Estatua gigante dorada y gente inclinándose', referencia: 'Daniel 3:1' },
+  { titulo: 'El árbol de la vida', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Árbol frondoso con frutos junto a un río', referencia: 'Apocalipsis 22:2' },
+  { titulo: 'El guiso de lentejas', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Plato humeante de lentejas rojas', referencia: 'Génesis 25:34' },
+  { titulo: 'Las codornices', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Pájaros cayendo del cielo sobre el campamento', referencia: 'Éxodo 16:13' },
+  { titulo: 'El granizo', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Bolas de hielo cayendo con truenos', referencia: 'Éxodo 9:23' },
+  { titulo: 'Los panes sin levadura', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Panes planos en una mesa junto a un cordero', referencia: 'Éxodo 12:8' },
+  { titulo: 'La columna de fuego', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Columna de fuego de noche guiando a un pueblo', referencia: 'Éxodo 13:21' },
+  { titulo: 'La roca que dio agua', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Roca con agua saliendo a chorros y una vara', referencia: 'Éxodo 17:6' },
+  { titulo: 'El trigo y la mala hierba', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Campo de trigo con hierbas malas mezcladas', referencia: 'Mateo 13:30' },
+  { titulo: 'La levadura', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Masa de pan inflándose', referencia: 'Mateo 13:33' },
+  { titulo: 'Los talentos', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Bolsas de monedas, una enterrada en un hoyo', referencia: 'Mateo 25:25' },
+  { titulo: 'La paja y la viga', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Ojo con una viga enorme saliendo', referencia: 'Mateo 7:3' },
+  { titulo: 'La toalla y la palangana', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Toalla en la cintura y un recipiente con agua', referencia: 'Juan 13:5' },
+  { titulo: 'Las lenguas de fuego', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Llamitas sobre las cabezas de la gente', referencia: 'Hechos 2:3' },
+  { titulo: 'El rollo de Isaías', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Rollo de pergamino desenrollado en la sinagoga', referencia: 'Lucas 4:17' },
+  { titulo: 'Las alas de águila', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Águila volando alto con las alas extendidas', referencia: 'Isaías 40:31' },
+  { titulo: 'El panal de miel', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Panal con abejas dentro del esqueleto de un león', referencia: 'Jueces 14:8' },
+  { titulo: 'El lobo vestido de oveja', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Lobo disfrazado con piel de oveja', referencia: 'Mateo 7:15' },
+  { titulo: 'Las cartas de Pablo', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Cartas enrolladas con sellos listas para enviar', referencia: '2 Pedro 3:16' },
+  { titulo: 'Los carros del faraón', categoria: 'Objetos', dificultad: 'Mediano', pista: 'Carros de guerra con caballos persiguiendo a un pueblo', referencia: 'Éxodo 14:7' },
+  { titulo: 'La moneda del César', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Moneda con la cara de un emperador', referencia: 'Mateo 22:19' },
+  { titulo: 'El ancla', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Ancla de barco firme en el fondo del mar', referencia: 'Hebreos 6:19' },
+  { titulo: 'El casco de la salvación', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Casco de soldado romano brillante', referencia: 'Efesios 6:17' },
+  { titulo: 'El cinturón de la verdad', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Cinturón ancho de soldado', referencia: 'Efesios 6:14' },
+  { titulo: 'El letrero sobre la cruz', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Cartel clavado en lo alto de la cruz', referencia: 'Juan 19:19' },
+  { titulo: 'La esponja con vinagre', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Esponja en la punta de una caña', referencia: 'Juan 19:29' },
+  { titulo: 'Las vendas de lino', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Tiras de tela dobladas en una tumba vacía', referencia: 'Juan 20:5' },
+  { titulo: 'La pandereta de Miriam', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Pandereta con cintas', referencia: 'Éxodo 15:20' },
+  { titulo: 'El cuerno de aceite', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Cuerno de animal derramando aceite sobre una cabeza', referencia: '1 Samuel 16:13' },
+  { titulo: 'La quijada de burro', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Hueso de mandíbula de burro usado como arma', referencia: 'Jueces 15:15' },
+  { titulo: 'El libro de la vida', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Libro grande abierto con nombres escritos', referencia: 'Apocalipsis 20:12' },
+  { titulo: 'El rollo de los siete sellos', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Rollo cerrado con siete sellos de cera', referencia: 'Apocalipsis 5:1' },
+  { titulo: 'La espada encendida', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Espada en llamas cuidando la entrada del jardín', referencia: 'Génesis 3:24' },
+  { titulo: 'La copa de plata de José', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Copa de plata escondida en un costal de grano', referencia: 'Génesis 44:2' },
+  { titulo: 'La vara de Aarón que floreció', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Vara de madera con flores y almendras', referencia: 'Números 17:8' },
+  { titulo: 'La sangre en los marcos de la puerta', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Puerta con marcas rojas en los postes', referencia: 'Éxodo 12:7' },
+  { titulo: 'El cordón rojo de Rahab', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Cordón rojo colgando de una ventana en la muralla', referencia: 'Josué 2:18' },
+  { titulo: 'La bolsa de dinero de Judas', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Bolsa de monedas apretada en la mano', referencia: 'Juan 12:6' },
+  { titulo: 'La sábana de la visión de Pedro', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Sábana bajando del cielo llena de animales', referencia: 'Hechos 10:11' },
+  { titulo: 'La víbora de Malta', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Serpiente prendida de la mano junto a una fogata', referencia: 'Hechos 28:3' },
+  { titulo: 'La canasta por la muralla', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Canasta bajando por una muralla de noche con alguien adentro', referencia: 'Hechos 9:25' },
+  { titulo: 'Los címbalos', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Platillos de metal chocando', referencia: 'Salmo 150:5' },
+  { titulo: 'Los querubines', categoria: 'Objetos', dificultad: 'Difícil', pista: 'Dos seres con alas sobre la tapa del arca', referencia: 'Éxodo 25:20' },
+  { titulo: 'La túnica sin costura', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Túnica tejida de una sola pieza y soldados echando suertes', referencia: 'Juan 19:23' },
+  { titulo: 'Los cántaros y antorchas de Gedeón', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Cántaros rotos con antorchas y trompetas', referencia: 'Jueces 7:20' },
+  { titulo: 'El trono de marfil de Salomón', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Trono con seis escalones y leones a los lados', referencia: '1 Reyes 10:18' },
+  { titulo: 'La harina y el aceite de la viuda', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Tinaja de harina y jarra de aceite que nunca se vacían', referencia: '1 Reyes 17:14' },
+  { titulo: 'La olla envenenada', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Olla con calabazas silvestres y gente gritando "¡muerte en la olla!"', referencia: '2 Reyes 4:40' },
+  { titulo: 'La sombra que retrocede', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Escalinata donde la sombra del sol vuelve diez gradas atrás', referencia: '2 Reyes 20:11' },
+  { titulo: 'La estaca de Amán', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Poste altísimo que Amán preparó para otro', referencia: 'Ester 7:10' },
+  { titulo: 'La plomada de Amós', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Cuerda con una pesa junto a un muro', referencia: 'Amós 7:7' },
+  { titulo: 'El rollo que comió Ezequiel', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Profeta comiendo un rollo dulce como la miel', referencia: 'Ezequiel 3:3' },
+  { titulo: 'El cinturón de lino de Jeremías', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Cinturón escondido en la grieta de una roca, todo podrido', referencia: 'Jeremías 13:4' },
+  { titulo: 'La hoz', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Hoz afilada en la mano de alguien sentado en una nube', referencia: 'Apocalipsis 14:14' },
+  { titulo: 'Las túnicas de pieles', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Ropa de piel de animal para Adán y Eva', referencia: 'Génesis 3:21' },
+  { titulo: 'Los ídolos de Raquel', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Mujer sentada sobre una montura de camello escondiendo estatuillas', referencia: 'Génesis 31:34' },
+  { titulo: 'Las campanillas y granadas', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Borde de una túnica azul con campanitas y granadas', referencia: 'Éxodo 28:33' },
+  { titulo: 'El lavamanos de bronce', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Gran recipiente de bronce con agua para lavarse', referencia: 'Éxodo 30:18' },
+  { titulo: 'El macho cabrío expiatorio', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Chivo llevado al desierto cargando los pecados', referencia: 'Levítico 16:10' },
+  { titulo: 'Los pañuelos de Pablo', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Pañuelos y delantales llevados a los enfermos', referencia: 'Hechos 19:12' },
+  { titulo: 'Las ruedas de Ezequiel', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Ruedas dentro de ruedas llenas de ojos', referencia: 'Ezequiel 1:16' },
+  { titulo: 'Los serafines', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Ángeles con seis alas alrededor de un trono', referencia: 'Isaías 6:2' },
+  { titulo: 'La brasa en los labios', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Ángel tocando los labios de un profeta con un carbón encendido', referencia: 'Isaías 6:6' },
+  { titulo: 'Las zorras de Sansón', categoria: 'Objetos', dificultad: 'Muy difícil', pista: 'Zorras con antorchas en la cola corriendo por un trigal', referencia: 'Jueces 15:4' },
+  { titulo: 'La oveja perdida', categoria: 'Historias', dificultad: 'Fácil', pista: 'Pastor cargando una oveja sobre los hombros', referencia: 'Lucas 15:5' },
+  { titulo: 'La casa sobre la roca', categoria: 'Historias', dificultad: 'Fácil', pista: 'Casa firme en una roca y otra cayéndose en la arena', referencia: 'Mateo 7:24' },
+  { titulo: 'Jesús bendice a los niños', categoria: 'Historias', dificultad: 'Fácil', pista: 'Jesús rodeado de niños abrazándolos', referencia: 'Marcos 10:16' },
+  { titulo: 'Zaqueo sube al árbol', categoria: 'Historias', dificultad: 'Fácil', pista: 'Hombre bajito arriba de un árbol mirando a la multitud', referencia: 'Lucas 19:4' },
+  { titulo: 'El bebé Moisés en el río', categoria: 'Historias', dificultad: 'Fácil', pista: 'Princesa encontrando una canasta en el río', referencia: 'Éxodo 2:5' },
+  { titulo: 'Jesús sana a un ciego', categoria: 'Historias', dificultad: 'Fácil', pista: 'Jesús poniendo barro en los ojos de un hombre', referencia: 'Juan 9:6' },
+  { titulo: 'La pesca milagrosa', categoria: 'Historias', dificultad: 'Fácil', pista: 'Red reventando de peces en una barca', referencia: 'Lucas 5:6' },
+  { titulo: 'Los pastores y los ángeles', categoria: 'Historias', dificultad: 'Fácil', pista: 'Pastores asustados mirando ángeles en el cielo de noche', referencia: 'Lucas 2:9' },
+  { titulo: 'Dios crea la luz', categoria: 'Historias', dificultad: 'Fácil', pista: 'Oscuridad partida por un gran rayo de luz', referencia: 'Génesis 1:3' },
+  { titulo: 'Los animales entran al arca', categoria: 'Historias', dificultad: 'Fácil', pista: 'Animales en parejas subiendo por una rampa a un barco', referencia: 'Génesis 7:9' },
+  { titulo: 'David el pastorcito', categoria: 'Historias', dificultad: 'Fácil', pista: 'Niño con una honda cuidando ovejas en el campo', referencia: '1 Samuel 17:34' },
+  { titulo: 'Jesús a los 12 años en el templo', categoria: 'Historias', dificultad: 'Mediano', pista: 'Niño sentado entre maestros que lo escuchan asombrados', referencia: 'Lucas 2:46' },
+  { titulo: 'La tentación en el desierto', categoria: 'Historias', dificultad: 'Mediano', pista: 'Jesús en el desierto con piedras y un tentador', referencia: 'Mateo 4:3' },
+  { titulo: 'El sermón del monte', categoria: 'Historias', dificultad: 'Mediano', pista: 'Jesús sentado en un cerro enseñando a una multitud', referencia: 'Mateo 5:1' },
+  { titulo: 'La ascensión de Jesús', categoria: 'Historias', dificultad: 'Mediano', pista: 'Jesús subiendo al cielo entre nubes y discípulos mirando', referencia: 'Hechos 1:9' },
+  { titulo: 'La negación de Pedro', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre junto a una fogata diciendo "no lo conozco"', referencia: 'Mateo 26:72' },
+  { titulo: 'El beso de Judas', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre besando a Jesús con soldados y antorchas detrás', referencia: 'Mateo 26:49' },
+  { titulo: 'Jesús expulsa a los mercaderes', categoria: 'Historias', dificultad: 'Mediano', pista: 'Mesas volcadas y monedas por el suelo en el templo', referencia: 'Juan 2:15' },
+  { titulo: 'La parábola del sembrador', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre lanzando semillas en distintos terrenos', referencia: 'Mateo 13:3' },
+  { titulo: 'El paralítico bajado por el techo', categoria: 'Historias', dificultad: 'Mediano', pista: 'Camilla bajando con cuerdas por un hoyo en el techo', referencia: 'Marcos 2:4' },
+  { titulo: 'La mujer que tocó el manto', categoria: 'Historias', dificultad: 'Mediano', pista: 'Mano tocando el borde de una capa entre la multitud', referencia: 'Marcos 5:27' },
+  { titulo: 'Los diez leprosos', categoria: 'Historias', dificultad: 'Mediano', pista: 'Diez hombres sanados y sólo uno vuelve a dar gracias', referencia: 'Lucas 17:12' },
+  { titulo: 'La Gran Comisión', categoria: 'Historias', dificultad: 'Mediano', pista: 'Jesús enviando a sus discípulos a todo el mundo', referencia: 'Mateo 28:19' },
+  { titulo: 'La promesa a Abraham', categoria: 'Historias', dificultad: 'Mediano', pista: 'Anciano contando las estrellas del cielo', referencia: 'Génesis 15:5' },
+  { titulo: 'Esaú vende la primogenitura', categoria: 'Historias', dificultad: 'Mediano', pista: 'Cazador hambriento cambiando algo por un plato de comida', referencia: 'Génesis 25:33' },
+  { titulo: 'José vendido por sus hermanos', categoria: 'Historias', dificultad: 'Mediano', pista: 'Joven sacado de un pozo y vendido a mercaderes con camellos', referencia: 'Génesis 37:28' },
+  { titulo: 'Los sueños del faraón', categoria: 'Historias', dificultad: 'Mediano', pista: 'Siete vacas gordas y siete vacas flacas', referencia: 'Génesis 41:26' },
+  { titulo: 'La Pascua en Egipto', categoria: 'Historias', dificultad: 'Mediano', pista: 'Familia comiendo un cordero de pie, lista para salir', referencia: 'Éxodo 12:11' },
+  { titulo: 'Sansón y el león', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre fuerte luchando con un león a mano limpia', referencia: 'Jueces 14:6' },
+  { titulo: 'Dios llama a Samuel', categoria: 'Historias', dificultad: 'Mediano', pista: 'Niño acostado escuchando su nombre de noche', referencia: '1 Samuel 3:10' },
+  { titulo: 'Salomón construye el templo', categoria: 'Historias', dificultad: 'Mediano', pista: 'Obreros levantando un gran templo de piedra y cedro', referencia: '1 Reyes 6:14' },
+  { titulo: 'La anunciación a María', categoria: 'Historias', dificultad: 'Mediano', pista: 'Ángel saludando a una joven sorprendida', referencia: 'Lucas 1:28' },
+  { titulo: 'La huida a Egipto', categoria: 'Historias', dificultad: 'Mediano', pista: 'Familia en burro viajando de noche por el desierto', referencia: 'Mateo 2:14' },
+  { titulo: 'Pescadores de hombres', categoria: 'Historias', dificultad: 'Mediano', pista: 'Pescadores dejando sus redes para seguir a Jesús', referencia: 'Mateo 4:19' },
+  { titulo: 'Pilato se lava las manos', categoria: 'Historias', dificultad: 'Mediano', pista: 'Gobernador lavándose las manos ante la multitud', referencia: 'Mateo 27:24' },
+  { titulo: 'Pablo y Silas en la cárcel', categoria: 'Historias', dificultad: 'Mediano', pista: 'Prisioneros cantando de noche y la cárcel temblando', referencia: 'Hechos 16:25' },
+  { titulo: 'Jonás predica en Nínive', categoria: 'Historias', dificultad: 'Mediano', pista: 'Ciudad vestida de luto escuchando a un profeta', referencia: 'Jonás 3:4' },
+  { titulo: 'La creación de Eva', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre dormido y una costilla', referencia: 'Génesis 2:22' },
+  { titulo: 'Jesús se aparece a María Magdalena', categoria: 'Historias', dificultad: 'Mediano', pista: 'Mujer llorando en un jardín y Jesús resucitado llamándola', referencia: 'Juan 20:16' },
+  { titulo: 'Pedro se hunde en el agua', categoria: 'Historias', dificultad: 'Mediano', pista: 'Hombre hundiéndose en las olas y una mano que lo levanta', referencia: 'Mateo 14:30' },
+  { titulo: 'Las diez jóvenes y sus lámparas', categoria: 'Historias', dificultad: 'Difícil', pista: 'Diez jóvenes con lámparas: cinco tienen aceite y cinco no', referencia: 'Mateo 25:1' },
+  { titulo: 'El rico y Lázaro', categoria: 'Historias', dificultad: 'Difícil', pista: 'Mendigo con perros a la puerta de un rico en un banquete', referencia: 'Lucas 16:20' },
+  { titulo: 'El fariseo y el publicano', categoria: 'Historias', dificultad: 'Difícil', pista: 'Dos hombres orando: uno orgulloso y otro con la cabeza baja', referencia: 'Lucas 18:10' },
+  { titulo: 'La hija de Jairo', categoria: 'Historias', dificultad: 'Difícil', pista: 'Jesús tomando de la mano a una niña que se levanta de la cama', referencia: 'Marcos 5:41' },
+  { titulo: 'La moneda en la boca del pez', categoria: 'Historias', dificultad: 'Difícil', pista: 'Pez con una moneda en la boca', referencia: 'Mateo 17:27' },
+  { titulo: 'Pedro y Juan sanan al cojo', categoria: 'Historias', dificultad: 'Difícil', pista: 'Hombre que salta y camina en la puerta del templo', referencia: 'Hechos 3:8' },
+  { titulo: 'La muerte de Esteban', categoria: 'Historias', dificultad: 'Difícil', pista: 'Hombre arrodillado mirando al cielo mientras le tiran piedras', referencia: 'Hechos 7:59' },
+  { titulo: 'Jacob engaña a Isaac', categoria: 'Historias', dificultad: 'Difícil', pista: 'Joven con pieles de cabrito en los brazos ante un anciano ciego', referencia: 'Génesis 27:16' },
+  { titulo: 'José perdona a sus hermanos', categoria: 'Historias', dificultad: 'Difícil', pista: 'Gobernador de Egipto llorando y abrazando a sus hermanos', referencia: 'Génesis 45:4' },
+  { titulo: 'Gedeón y los 300', categoria: 'Historias', dificultad: 'Difícil', pista: 'Soldados tomando agua del río con la mano', referencia: 'Jueces 7:6' },
+  { titulo: 'Sansón derriba el templo', categoria: 'Historias', dificultad: 'Difícil', pista: 'Hombre empujando dos columnas hasta que el templo se cae', referencia: 'Jueces 16:30' },
+  { titulo: 'David baila ante el arca', categoria: 'Historias', dificultad: 'Difícil', pista: 'Rey danzando con todas sus fuerzas frente al arca', referencia: '2 Samuel 6:14' },
+  { titulo: 'El arca cruza el Jordán', categoria: 'Historias', dificultad: 'Difícil', pista: 'Sacerdotes cargando el arca y el río se detiene', referencia: 'Josué 3:15' },
+  { titulo: 'María y Marta', categoria: 'Historias', dificultad: 'Difícil', pista: 'Una hermana sentada escuchando y otra cocinando apurada', referencia: 'Lucas 10:39' },
+  { titulo: 'La mujer adúltera', categoria: 'Historias', dificultad: 'Difícil', pista: 'Hombres soltando sus piedras mientras Jesús escribe en el suelo', referencia: 'Juan 8:7' },
+  { titulo: 'Jesús llama a la puerta', categoria: 'Historias', dificultad: 'Difícil', pista: 'Jesús tocando una puerta sin manilla por fuera', referencia: 'Apocalipsis 3:20' },
+  { titulo: 'El tesoro escondido', categoria: 'Historias', dificultad: 'Difícil', pista: 'Hombre cavando y encontrando un cofre en un campo', referencia: 'Mateo 13:44' },
+  { titulo: 'Los obreros de la viña', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Trabajadores que llegaron tarde reciben la misma paga', referencia: 'Mateo 20:9' },
+  { titulo: 'El gran banquete', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Mesa enorme vacía y un siervo invitando a gente de la calle', referencia: 'Lucas 14:21' },
+  { titulo: 'El siervo que no perdonó', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Hombre perdonado que no perdona una deuda pequeña', referencia: 'Mateo 18:28' },
+  { titulo: 'La pesca de 153 peces', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Red con 153 peces y un fuego en la playa', referencia: 'Juan 21:11' },
+  { titulo: 'Eutico se cae de la ventana', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Joven dormido cayéndose de una ventana durante un sermón largo', referencia: 'Hechos 20:9' },
+  { titulo: 'Los tres visitantes de Abraham', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Anciano sirviendo comida a tres visitantes bajo un árbol', referencia: 'Génesis 18:2' },
+  { titulo: 'Moisés con los brazos en alto', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Hombre con los brazos sostenidos por dos amigos durante una batalla', referencia: 'Éxodo 17:12' },
+  { titulo: 'El suave murmullo', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta en una cueva: viento, terremoto, fuego y luego un susurro', referencia: '1 Reyes 19:12' },
+  { titulo: 'La viuda y las vasijas de aceite', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Mujer llenando muchas vasijas prestadas con un poco de aceite', referencia: '2 Reyes 4:6' },
+  { titulo: 'Los carros de fuego de Eliseo', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Siervo viendo montañas llenas de caballos y carros de fuego', referencia: '2 Reyes 6:17' },
+  { titulo: 'La locura de Nabucodonosor', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Rey comiendo pasto como un buey con uñas largas', referencia: 'Daniel 4:33' },
+  { titulo: 'Jonás y la planta', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta enojado bajo una planta que se seca por un gusano', referencia: 'Jonás 4:7' },
+  { titulo: 'Los cuatro jinetes', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Cuatro caballos: blanco, rojo, negro y amarillento', referencia: 'Apocalipsis 6:2' },
+  { titulo: 'El arca y el ídolo Dagón', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Estatua de un ídolo caída de cara ante el arca', referencia: '1 Samuel 5:3' },
+  { titulo: 'Saúl busca las burras perdidas', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Joven alto buscando burras y encontrando a un profeta', referencia: '1 Samuel 9:3' },
+  { titulo: 'Elías corre delante del carro', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta corriendo delante del carro del rey bajo la lluvia', referencia: '1 Reyes 18:46' },
+  { titulo: 'Daniel no come la comida del rey', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Jóvenes comiendo verduras y tomando agua en vez del banquete real', referencia: 'Daniel 1:12' },
+  { titulo: 'La nube del tamaño de una mano', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta en la cima de un monte y una nubecita en el horizonte del mar', referencia: '1 Reyes 18:44' },
+  { titulo: 'Gedeón derriba el altar de Baal', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Hombre de noche derribando un altar con un buey', referencia: 'Jueces 6:28' },
+  { titulo: 'Eliseo sana el agua con sal', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta echando sal en un manantial', referencia: '2 Reyes 2:21' },
+  { titulo: 'Jeremías en la cisterna', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Profeta hundido en el barro dentro de un pozo', referencia: 'Jeremías 38:6' },
+  { titulo: 'La viuda y el juez injusto', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Mujer insistiendo una y otra vez ante un juez cansado', referencia: 'Lucas 18:3' },
+  { titulo: 'El amigo que llega a medianoche', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Hombre golpeando la puerta de su amigo de noche para pedir pan', referencia: 'Lucas 11:5' },
+  { titulo: 'La parábola de la red', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Pescadores separando peces buenos y malos de una red', referencia: 'Mateo 13:47' },
+  { titulo: 'El dragón rojo', categoria: 'Historias', dificultad: 'Muy difícil', pista: 'Dragón rojo de siete cabezas en el cielo', referencia: 'Apocalipsis 12:3' },
+  { titulo: 'Dormir', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona durmiendo en una barca en medio de la tormenta', referencia: 'Marcos 4:38' },
+  { titulo: 'Abrazar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Padre corriendo a abrazar a su hijo', referencia: 'Lucas 15:20' },
+  { titulo: 'Leer', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona leyendo un rollo en voz alta', referencia: 'Lucas 4:16' },
+  { titulo: 'Saltar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Hombre saltando de alegría', referencia: 'Hechos 3:8' },
+  { titulo: 'Remar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Discípulos remando contra el viento', referencia: 'Marcos 6:48' },
+  { titulo: 'Tocar el arpa', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Joven pulsando las cuerdas de un arpa', referencia: '1 Samuel 16:23' },
+  { titulo: 'Tocar la trompeta', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona soplando una trompeta de cuerno', referencia: 'Josué 6:20' },
+  { titulo: 'Gritar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Multitud gritando con las manos en la boca', referencia: 'Josué 6:16' },
+  { titulo: 'Compartir', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Niño dando su comida a otros', referencia: 'Hechos 2:44' },
+  { titulo: 'Danzar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona bailando con una pandereta', referencia: 'Salmo 149:3' },
+  { titulo: 'Amar al prójimo', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Dos personas con un corazón entre ellas', referencia: 'Mateo 22:39' },
+  { titulo: 'Descansar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona sentada bajo un árbol con los ojos cerrados', referencia: 'Génesis 2:2' },
+  { titulo: 'Crear', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Manos haciendo el sol, la luna y las estrellas', referencia: 'Génesis 1:1' },
+  { titulo: 'Encender una lámpara', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Mano encendiendo una lámpara de aceite', referencia: 'Mateo 5:15' },
+  { titulo: 'Buscar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona con una lupa buscando por todas partes', referencia: 'Mateo 7:7' },
+  { titulo: 'Robar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Ladrón con un saco escapando', referencia: 'Éxodo 20:15' },
+  { titulo: 'Nadar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona nadando hacia la orilla', referencia: 'Hechos 27:43' },
+  { titulo: 'Beber agua', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona tomando agua de un cántaro junto a un pozo', referencia: 'Juan 7:37' },
+  { titulo: 'Cocinar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona revolviendo una olla al fuego', referencia: 'Génesis 25:29' },
+  { titulo: 'Escuchar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona sentada con la mano en la oreja', referencia: 'Lucas 10:39' },
+  { titulo: 'Nacer', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Bebé recién nacido envuelto en pañales', referencia: 'Lucas 2:7' },
+  { titulo: 'Volar', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Águila volando sobre las montañas', referencia: 'Isaías 40:31' },
+  { titulo: 'Dar regalos', categoria: 'Verbos / Acciones', dificultad: 'Fácil', pista: 'Persona entregando un cofre de regalo', referencia: 'Mateo 2:11' },
+  { titulo: 'Dar gracias', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Hombre arrodillado a los pies de Jesús agradeciendo', referencia: 'Lucas 17:16' },
+  { titulo: 'Obedecer', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona siguiendo una flecha que señala el camino', referencia: 'Hechos 5:29' },
+  { titulo: 'Servir', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona sirviendo la mesa con una bandeja', referencia: 'Marcos 10:45' },
+  { titulo: 'Navegar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Barco con velas en alta mar', referencia: 'Hechos 27:2' },
+  { titulo: 'Velar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona despierta de noche con una lámpara mientras otros duermen', referencia: 'Mateo 26:41' },
+  { titulo: 'Tentar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Serpiente susurrando al oído de alguien', referencia: 'Mateo 4:1' },
+  { titulo: 'Negar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona moviendo la cabeza y las manos diciendo "no"', referencia: 'Mateo 26:70' },
+  { titulo: 'Traicionar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona entregando a un amigo a cambio de monedas', referencia: 'Mateo 26:15' },
+  { titulo: 'Esconderse', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Dos personas escondidas detrás de los árboles', referencia: 'Génesis 3:8' },
+  { titulo: 'Huir', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona corriendo de noche con su familia', referencia: 'Mateo 2:13' },
+  { titulo: 'Recoger el maná', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Personas recogiendo copos blancos del suelo con canastas', referencia: 'Éxodo 16:16' },
+  { titulo: 'Luchar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Dos hombres luchando cuerpo a cuerpo', referencia: 'Génesis 32:24' },
+  { titulo: 'Formar del barro', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Manos dando forma a un hombre de barro', referencia: 'Génesis 2:7' },
+  { titulo: 'Nombrar a los animales', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Hombre señalando animales y diciendo sus nombres', referencia: 'Génesis 2:19' },
+  { titulo: 'Regar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona regando una plantita con una regadera', referencia: '1 Corintios 3:6' },
+  { titulo: 'Mentir', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona cruzando los dedos detrás de la espalda', referencia: 'Hechos 5:3' },
+  { titulo: 'Honrar a los padres', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Hijo abrazando y ayudando a sus padres ancianos', referencia: 'Éxodo 20:12' },
+  { titulo: 'Tomar la camilla y andar', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Hombre caminando con su camilla al hombro', referencia: 'Juan 5:8' },
+  { titulo: 'Barrer', categoria: 'Verbos / Acciones', dificultad: 'Mediano', pista: 'Persona barriendo la casa', referencia: 'Lucas 15:8' },
+  { titulo: 'Moler', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Dos mujeres moliendo grano en una piedra de molino', referencia: 'Mateo 24:41' },
+  { titulo: 'Echar suertes', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Personas lanzando piedritas para decidir', referencia: 'Hechos 1:26' },
+  { titulo: 'Amasar', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Mujer amasando pan', referencia: 'Génesis 18:6' },
+  { titulo: 'Cavar un pozo', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Hombres cavando con palas hasta encontrar agua', referencia: 'Génesis 26:18' },
+  { titulo: 'Sacudir el polvo de los pies', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona sacudiendo sus sandalias al salir de un pueblo', referencia: 'Mateo 10:14' },
+  { titulo: 'Rasgar las vestiduras', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona rompiendo su ropa de tristeza', referencia: 'Génesis 37:34' },
+  { titulo: 'Imponer las manos', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Manos sobre la cabeza de alguien arrodillado', referencia: 'Hechos 8:17' },
+  { titulo: 'Dar el diezmo', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Mano entregando una de diez monedas', referencia: 'Malaquías 3:10' },
+  { titulo: 'Podar', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Tijeras cortando ramas de una vid', referencia: 'Juan 15:2' },
+  { titulo: 'Moldear el barro', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Alfarero con las manos en el torno', referencia: 'Jeremías 18:4' },
+  { titulo: 'Expulsar demonios', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona señalando y una sombra que huye', referencia: 'Marcos 16:17' },
+  { titulo: 'Murmurar', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Gente cuchicheando enojada en el campamento', referencia: 'Éxodo 16:2' },
+  { titulo: 'Codiciar', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Persona mirando con envidia la casa del vecino', referencia: 'Éxodo 20:17' },
+  { titulo: 'Remendar las redes', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Pescadores cosiendo redes en la barca', referencia: 'Mateo 4:21' },
+  { titulo: 'Asar pescado', categoria: 'Verbos / Acciones', dificultad: 'Difícil', pista: 'Pescado sobre brasas en la playa al amanecer', referencia: 'Juan 21:9' },
+  { titulo: 'Injertar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Rama de olivo silvestre insertada en un olivo', referencia: 'Romanos 11:17' },
+  { titulo: 'Espigar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Mujer recogiendo las espigas que quedaron en el campo', referencia: 'Rut 2:2' },
+  { titulo: 'Trillar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Hombre golpeando el trigo escondido en un lagar', referencia: 'Jueces 6:11' },
+  { titulo: 'Aventar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona lanzando trigo al aire para separar la paja', referencia: 'Mateo 3:12' },
+  { titulo: 'Esquilar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona cortando la lana de una oveja', referencia: '1 Samuel 25:2' },
+  { titulo: 'Empadronarse', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Familia haciendo fila para anotarse en un censo', referencia: 'Lucas 2:3' },
+  { titulo: 'Justificar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Martillo de juez y un papel de deuda tachado', referencia: 'Romanos 5:1' },
+  { titulo: 'Vestirse de luto', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona con ropa áspera sentada en ceniza', referencia: 'Jonás 3:6' },
+  { titulo: 'Ofrecer las primicias', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Canasta con los primeros frutos de la cosecha ante el altar', referencia: 'Deuteronomio 26:2' },
+  { titulo: 'Pisar las uvas', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Personas pisando uvas en un lagar', referencia: 'Isaías 63:3' },
+  { titulo: 'Ofrecer incienso', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Sacerdote con un incensario humeante ante el altar', referencia: 'Lucas 1:9' },
+  { titulo: 'Curtir pieles', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Hombre preparando pieles de animales junto al mar', referencia: 'Hechos 9:43' },
+  { titulo: 'Hacer un voto', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona con la mano levantada haciendo una promesa a Dios', referencia: 'Números 6:2' },
+  { titulo: 'Embalsamar', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Médicos egipcios preparando un cuerpo con especias', referencia: 'Génesis 50:2' },
+  { titulo: 'Fundir oro', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Joyas de oro derritiéndose en un molde al fuego', referencia: 'Éxodo 32:4' },
+  { titulo: 'Labrar piedras', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Obreros tallando grandes bloques de piedra', referencia: '1 Reyes 5:17' },
+  { titulo: 'Proclamar desde las azoteas', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona gritando desde el techo de una casa', referencia: 'Mateo 10:27' },
+  { titulo: 'Zarandear', categoria: 'Verbos / Acciones', dificultad: 'Muy difícil', pista: 'Persona sacudiendo trigo en un harnero', referencia: 'Lucas 22:31' },
 ];
 
 /* ═══ ADIVINA EL EMOJI — datos (mismo banco bíblico que Pictonary) ═══ */
 const EMOJI_ROUND_SECONDS = 90; // 1:30 por carta
-const EMOJI_POINTS = { 'Fácil': 10, 'Mediano': 15, 'Difícil': 20 };
+const EMOJI_POINTS = { 'Fácil': 10, 'Mediano': 15, 'Difícil': 20, 'Muy difícil': 25 };
 const EMOJI_MAP = {
   "Belén": "⭐👶🐑",
   "Jerusalén": "🏛️🕍🧱",
@@ -19908,6 +20087,438 @@ const EMOJI_MAP = {
   "Sellar el sepulcro": "🪨🔏💂",
   "Exhortar": "🗣️☝️💪",
   "Discernir": "⚖️🤔🛤️",
+  "El ángel Gabriel": "👼📯✨",
+  "Los Reyes Magos": "👑👑👑⭐🐪",
+  "El faraón": "👑🔺🐪",
+  "José el carpintero": "🔨🪚👨",
+  "La serpiente del Edén": "🐍🗣️🍎",
+  "Los doce discípulos": "1️⃣2️⃣👥",
+  "Tomás": "🤔👆✋",
+  "El buen pastor": "🧑‍🌾🐑❤️",
+  "Los soldados romanos": "💂🛡️🗡️",
+  "Samuel": "👴🫗👦",
+  "El rey Saúl": "👑📏🧳",
+  "Rebeca": "🏺🐪👩",
+  "Raquel": "🐑👩💧",
+  "Lot": "🏃‍♂️🔥🏙️",
+  "La esposa de Lot": "🧂🗿👀",
+  "Jonatán": "🏹🤝👑",
+  "La reina de Sabá": "👸🐪🎁",
+  "Sadrac, Mesac y Abednego": "🧑🧑🧑🔥",
+  "Noemí": "👵🤗🛣️",
+  "Mateo": "💰🧾🚶‍♂️",
+  "Andrés": "🎣👬➡️",
+  "El apóstol Juan": "🧔⛵❤️",
+  "Elisabet": "🤰👵🤗",
+  "El buen ladrón": "✝️🙏🗝️",
+  "El joven rico": "💰😔🚶‍♂️",
+  "Bartimeo": "🦯🗣️🛣️",
+  "Miriam": "🪘💃🌊",
+  "Los fariseos": "🧔📜🙏",
+  "Los filisteos": "⚔️⛺👹",
+  "Agar": "👩👦🏜️",
+  "Ismael": "🏹🏜️👦",
+  "Lea": "👰😮🌅",
+  "Benjamín": "🏆🛍️👦",
+  "Enoc": "🚶‍♂️☁️✨",
+  "Jetro": "👴💬📋",
+  "Caleb": "👴💪⛰️",
+  "Jael": "🔨📌⛺",
+  "Booz": "🌾👨‍🌾💍",
+  "Elí": "👴🪑🏛️",
+  "Ana, madre de Samuel": "🙏😢👶",
+  "Abigail": "👩🫏🍞",
+  "Betsabé": "🛁🏰👀",
+  "Natán": "☝️👑😳",
+  "Absalón": "💇‍♂️🌳🫏",
+  "Acab": "👑🍇😤",
+  "Jezabel": "💄🪟👑",
+  "La viuda de Sarepta": "👩🫓🏺",
+  "Naamán": "🎖️🌊✨",
+  "Esdras": "📜👓👥",
+  "Nehemías": "🍷🧱👷",
+  "Mardoqueo": "🐎👑📢",
+  "Amán": "😠🙅‍♂️👑",
+  "El rey Darío": "👑😟🦁",
+  "Zacarías, padre de Juan": "🤐✍️👶",
+  "Simeón": "👴👶🏛️",
+  "Jairo": "🙇‍♂️👧🙏",
+  "Natanael": "🌳👨👀",
+  "Simón de Cirene": "💪✝️🚶‍♂️",
+  "José de Arimatea": "💰🪨⚰️",
+  "El centurión": "💂🙏🛏️",
+  "Felipe el evangelista": "🏃‍♂️🛞📜",
+  "El eunuco etíope": "📜🛞🌍",
+  "Lidia": "🟣🧵👩",
+  "Silas": "🚶‍♂️🚶‍♂️🗺️",
+  "Dorcas": "🧵👗❤️",
+  "Ananías y Safira": "👫💰🤥",
+  "El carcelero de Filipos": "🔑⛓️😱",
+  "Lucas el médico": "🩺✍️📖",
+  "Santiago (Jacobo)": "🎣👬⛵",
+  "Set": "3️⃣👶🌱",
+  "Tubal Caín": "🔨⚒️🔥",
+  "Jubal": "🎵🪕🪈",
+  "Nimrod": "🏹🦌💪",
+  "Rubén": "🕳️😱👕",
+  "Séfora": "👰🐑💧",
+  "Coré": "🌍🕳️😱",
+  "Acán": "⛺💰🫣",
+  "Aod": "🫲🗡️👑",
+  "Barac": "⚔️🙅‍♂️👩",
+  "Jefté": "🤞⚔️🏠",
+  "Mical": "🪟🪢🏃‍♂️",
+  "La adivina de Endor": "🔮🕯️👑",
+  "Mefiboset": "🦽🍽️👑",
+  "Joab": "🎖️🌳🗡️",
+  "Uza": "📦🐂✋",
+  "Roboán": "👑👦🙉",
+  "Jeroboán": "🐂🐂✨",
+  "Guiezi": "💰🏃‍♂️🤒",
+  "La sunamita": "🛏️🪔🏠",
+  "Joás, el rey niño": "👶👑7️⃣",
+  "Ezequías": "🤒🙏🧱",
+  "Josías": "8️⃣👑📜",
+  "Jehú": "🏇💨😵",
+  "El rey Asuero": "👑🪄👸",
+  "Ciro": "👑📜🏛️",
+  "Zorobabel": "🧱🏛️👷",
+  "Baruc": "✍️📜🗣️",
+  "Ebedmélec": "🪢🕳️🙌",
+  "Oseas": "💍💔🙏",
+  "Amós": "🐑🌳📢",
+  "Miqueas": "📢⭐🏘️",
+  "Ana la profetisa": "👵🙏🏛️",
+  "Herodías": "👸🍽️😈",
+  "Malco": "👂🗡️😱",
+  "Matías": "🎲1️⃣2️⃣",
+  "Juan Marcos": "🏠🔙⛵",
+  "Priscila y Aquila": "⛺🧵👫",
+  "Apolos": "🗣️📜✨",
+  "Simón el mago": "🪄💰🙅‍♂️",
+  "Félix": "⚖️😨👂",
+  "El rey Agripa": "👑🤏🙂",
+  "Onésimo": "⛓️✉️🏃‍♂️",
+  "Tito": "🏝️👨📜",
+  "Los veinticuatro ancianos": "👴👑2️⃣4️⃣",
+  "El río Nilo": "🏞️🐊🧺",
+  "El cielo": "☁️👼👑",
+  "La tumba vacía": "🪨🕳️✨",
+  "La tierra prometida": "🥛🍯🍇",
+  "Galilea": "🌊⛰️🎣",
+  "La cárcel": "⛓️🧱🔒",
+  "El horno de fuego": "🔥🔥🧱",
+  "Roma": "🏛️🛡️🦅",
+  "Betania": "🏠👭👨",
+  "Caná de Galilea": "💒🏺🍷",
+  "El pozo de Jacob": "🕳️🏺☀️",
+  "El foso de los leones": "🕳️🦁🦁",
+  "El vientre del gran pez": "🐋🧍‍♂️🌊",
+  "La sinagoga": "🏛️📜🪑",
+  "El tabernáculo": "⛺☁️🔥",
+  "Judea": "⛰️🏙️🗺️",
+  "La cisterna de José": "🕳️👦🧥",
+  "La ciudad de David": "🏘️⭐👑",
+  "Atenas": "🏛️❓🦉",
+  "Malta": "🏝️🐍🔥",
+  "Jope": "⚓⛵🏃‍♂️",
+  "Tarso": "🏙️👶📜",
+  "Jarán": "🐪🚶‍♂️🌅",
+  "Moab": "🌾🗺️👩",
+  "Susa": "🏰👸💎",
+  "El monte Moria": "⛰️🪵🐏",
+  "El monte Sion": "⛰️🏰🎶",
+  "Horeb": "⛰️🔥🌿",
+  "El Líbano": "🌲🌲⛰️",
+  "Betsaida": "🎣🏘️🌊",
+  "Tiro y Sidón": "⛵⛵🏙️",
+  "El estanque de Siloé": "👁️💧🏊",
+  "Engadi": "🕳️✂️👑",
+  "El Lugar Santísimo": "🚪📦✨",
+  "La nueva Jerusalén": "🏙️✨☁️",
+  "El río Éufrates": "🏞️🌴🏯",
+  "Mara": "💧😖🪵",
+  "Elim": "🌴💧1️⃣2️⃣",
+  "Refidín": "🪨💧🏜️",
+  "Guilgal": "🪨1️⃣2️⃣🏞️",
+  "Hai": "🏘️🫣⚔️",
+  "Gabaón": "☀️⏸️⚔️",
+  "Siló": "⛺🙏🏘️",
+  "Gat": "🏰👹🗡️",
+  "El arroyo de Querit": "🏞️🐦‍⬛🍞",
+  "El monte Tabor": "⛰️⚔️🛡️",
+  "El monte Gilboa": "⛰️👑⚔️",
+  "El monte Hermón": "🏔️❄️💧",
+  "La cueva de Macpela": "🕳️⚰️👴",
+  "La cueva de Adulán": "🕳️👥⚔️",
+  "El arroyo de Jaboc": "🏞️🤼🌅",
+  "Naín": "⚰️🏘️😮",
+  "Chipre": "🏝️⛵📢",
+  "Tesalónica": "🏙️📢😠",
+  "El Areópago": "⛰️🗣️🦉",
+  "Laodicea": "🌡️😐☕",
+  "Armagedón": "⚔️🌍🔥",
+  "El lago de fuego": "🌋🔥🌊",
+  "Betfagé": "🫏🪢🏘️",
+  "La puerta Hermosa": "🚪✨🦽",
+  "El campo de sangre": "🌾🩸💰",
+  "El río Tigris": "🏞️4️⃣🌳",
+  "El arcoíris": "🌈☁️🤝",
+  "El fruto prohibido": "🍎🌳🚫",
+  "La cesta de Moisés": "🧺👶🌊",
+  "Las cinco piedras de David": "🪨5️⃣🎯",
+  "El pesebre": "🌾👶🐄",
+  "Las sandalias": "🩴🔥🌿",
+  "El gallo": "🐓🌅😢",
+  "Las ranas": "🐸🐸🛏️",
+  "El camello": "🐪🪡👁️",
+  "Los cerdos": "🐖🐖😩",
+  "Las ramas de palma": "🌴👋🎉",
+  "La piedra del sepulcro": "🪨↪️🕳️",
+  "El león": "🦁😮💪",
+  "El oso": "🐻🐑🧑",
+  "El sol y la luna": "🌞🌙⭐",
+  "La sal": "🧂✨🍽️",
+  "La hoja de olivo": "🕊️🌿🫒",
+  "El trono de Dios": "👑🪑🌈",
+  "Las cadenas": "⛓️💥✋",
+  "La corona de vida": "👑🌿✨",
+  "Las doce canastas": "🧺1️⃣2️⃣🍞",
+  "El cuervo": "🐦‍⬛🍞🥩",
+  "Las langostas": "🦗🦗🌾",
+  "La higuera": "🌳🍃❌",
+  "La vid y las ramas": "🍇🌿🔗",
+  "La semilla de mostaza": "🌱➡️🌳",
+  "La perla de gran valor": "🦪⚪💎",
+  "La moneda perdida": "🪙🔦🏠",
+  "Las dos moneditas de la viuda": "🪙🪙👵",
+  "Las llaves del reino": "🗝️🗝️👑",
+  "La armadura de Dios": "🛡️⚔️🪖",
+  "El escudo de la fe": "🛡️🔥🏹",
+  "Los clavos": "📌🔨✋",
+  "El arco y las flechas": "🏹🎯➡️",
+  "El cabello de Sansón": "💇‍♂️💪✂️",
+  "La estatua de oro": "🗿✨🙇",
+  "El árbol de la vida": "🌳💧🍎",
+  "El guiso de lentejas": "🍲🫘😋",
+  "Las codornices": "🐦🐦⛺",
+  "El granizo": "🧊⛈️⚡",
+  "Los panes sin levadura": "🫓🐑🍽️",
+  "La columna de fuego": "🔥🌙🚶",
+  "La roca que dio agua": "🪨💦🪄",
+  "El trigo y la mala hierba": "🌾🌿🔥",
+  "La levadura": "🍞⬆️🫓",
+  "Los talentos": "💰🕳️😨",
+  "La paja y la viga": "🪵👁️🤏",
+  "La toalla y la palangana": "🪣💧🦶",
+  "Las lenguas de fuego": "🔥👅🕊️",
+  "El rollo de Isaías": "📜📖🏛️",
+  "Las alas de águila": "🦅☁️💪",
+  "El panal de miel": "🐝🍯🦁",
+  "El lobo vestido de oveja": "🐺🐑🎭",
+  "Las cartas de Pablo": "✉️📜✍️",
+  "Los carros del faraón": "🐎🛞⚔️",
+  "La moneda del César": "🪙👑🏛️",
+  "El ancla": "⚓🌊💙",
+  "El casco de la salvación": "🪖✨🛡️",
+  "El cinturón de la verdad": "🥋✅🛡️",
+  "El letrero sobre la cruz": "🪧✝️👑",
+  "La esponja con vinagre": "🧽🍷🎋",
+  "Las vendas de lino": "🧻🪨✨",
+  "La pandereta de Miriam": "🪘🎶💃",
+  "El cuerno de aceite": "📯🫗👑",
+  "La quijada de burro": "🦴🫏💪",
+  "El libro de la vida": "📖✍️✨",
+  "El rollo de los siete sellos": "📜7️⃣🔴",
+  "La espada encendida": "🗡️🔥🌳",
+  "La copa de plata de José": "🏆🌾🫣",
+  "La vara de Aarón que floreció": "🪄🌸🌰",
+  "La sangre en los marcos de la puerta": "🚪🩸🐑",
+  "El cordón rojo de Rahab": "🧶🔴🪟",
+  "La bolsa de dinero de Judas": "👛💰🤫",
+  "La sábana de la visión de Pedro": "🛏️🐖🐍",
+  "La víbora de Malta": "🐍✋🔥",
+  "La canasta por la muralla": "🧺🧱🌙",
+  "Los címbalos": "🥁✨🎶",
+  "Los querubines": "👼👼📦",
+  "La túnica sin costura": "👘🎲💂",
+  "Los cántaros y antorchas de Gedeón": "🏺🔥📯",
+  "El trono de marfil de Salomón": "🪑🐘🦁",
+  "La harina y el aceite de la viuda": "🫙🫗♾️",
+  "La olla envenenada": "🍲☠️😱",
+  "La sombra que retrocede": "☀️🪜🔙",
+  "La estaca de Amán": "🪢🏗️⚖️",
+  "La plomada de Amós": "📏🧱⬇️",
+  "El rollo que comió Ezequiel": "📜😋🍯",
+  "El cinturón de lino de Jeremías": "🥋🪨🤢",
+  "La hoz": "🌙🌾☁️",
+  "Las túnicas de pieles": "🐾👘🌳",
+  "Los ídolos de Raquel": "🗿🐪🫣",
+  "Las campanillas y granadas": "🔔🍎👘",
+  "El lavamanos de bronce": "🥉💧🙌",
+  "El macho cabrío expiatorio": "🐐🏜️📦",
+  "Los pañuelos de Pablo": "🧣🤒✨",
+  "Las ruedas de Ezequiel": "🛞👁️🛞",
+  "Los serafines": "👼6️⃣🔥",
+  "La brasa en los labios": "🔥👄👼",
+  "Las zorras de Sansón": "🦊🔥🌾",
+  "La oveja perdida": "🐑🧑‍🌾❤️",
+  "La casa sobre la roca": "🏠🪨🌧️",
+  "Jesús bendice a los niños": "👧👦🙌",
+  "Zaqueo sube al árbol": "🧍‍♂️🌳👀",
+  "El bebé Moisés en el río": "👸🧺👶",
+  "Jesús sana a un ciego": "👁️🤲✨",
+  "La pesca milagrosa": "🎣🐟🐟",
+  "Los pastores y los ángeles": "👼🐑🌙",
+  "Dios crea la luz": "🌑➡️💡",
+  "Los animales entran al arca": "🦒🦒🚢",
+  "David el pastorcito": "👦🐑🎯",
+  "Jesús a los 12 años en el templo": "👦🏛️📜",
+  "La tentación en el desierto": "🏜️🪨😈",
+  "El sermón del monte": "⛰️🗣️👥",
+  "La ascensión de Jesús": "☁️⬆️👀",
+  "La negación de Pedro": "🔥🙅‍♂️🐓",
+  "El beso de Judas": "💋🗡️🔦",
+  "Jesús expulsa a los mercaderes": "🪙🔄🐂",
+  "La parábola del sembrador": "🌱🪨🐦",
+  "El paralítico bajado por el techo": "🏠🪢🛏️",
+  "La mujer que tocó el manto": "✋👘✨",
+  "Los diez leprosos": "🔟🙏1️⃣",
+  "La Gran Comisión": "🌍🚶‍♂️💧",
+  "La promesa a Abraham": "👴⭐✨",
+  "Esaú vende la primogenitura": "🍲🤝🏹",
+  "José vendido por sus hermanos": "🕳️💰🐪",
+  "Los sueños del faraón": "🐄7️⃣😴",
+  "La Pascua en Egipto": "🐑🍽️🚪",
+  "Sansón y el león": "💪🦁😤",
+  "Dios llama a Samuel": "🌙👂📢",
+  "Salomón construye el templo": "🏗️🏛️👑",
+  "La anunciación a María": "👼👩✨",
+  "La huida a Egipto": "🫏🌙🏜️",
+  "Pescadores de hombres": "🎣👥➡️",
+  "Pilato se lava las manos": "🙌💧⚖️",
+  "Pablo y Silas en la cárcel": "⛓️🎶🌋",
+  "Jonás predica en Nínive": "📢🏙️😢",
+  "La creación de Eva": "😴🦴👩",
+  "Jesús se aparece a María Magdalena": "😢🌷✨",
+  "Pedro se hunde en el agua": "🌊🆘✋",
+  "Las diez jóvenes y sus lámparas": "🪔🔟👰",
+  "El rico y Lázaro": "🐕🍗🏰",
+  "El fariseo y el publicano": "🙏😤😔",
+  "La hija de Jairo": "👧🛏️✋",
+  "La moneda en la boca del pez": "🐟🪙🎣",
+  "Pedro y Juan sanan al cojo": "🦽➡️🕺",
+  "La muerte de Esteban": "🪨🙏☁️",
+  "Jacob engaña a Isaac": "🐐👴🫣",
+  "José perdona a sus hermanos": "🤗😭👑",
+  "Gedeón y los 300": "💧✋3️⃣",
+  "Sansón derriba el templo": "🏛️💥💪",
+  "David baila ante el arca": "💃📦👑",
+  "El arca cruza el Jordán": "📦🏞️✋",
+  "María y Marta": "👂🍳😤",
+  "La mujer adúltera": "🪨✍️🚶‍♂️",
+  "Jesús llama a la puerta": "🚪✊❤️",
+  "El tesoro escondido": "💰⛏️🌾",
+  "Los obreros de la viña": "🍇⏰🪙",
+  "El gran banquete": "🍽️🚶‍♂️📢",
+  "El siervo que no perdonó": "💰🤝😠",
+  "La pesca de 153 peces": "🐟1️⃣5️⃣3️⃣",
+  "Eutico se cae de la ventana": "😴🪟⬇️",
+  "Los tres visitantes de Abraham": "👴🍽️👤👤👤",
+  "Moisés con los brazos en alto": "🙌🪨⚔️",
+  "El suave murmullo": "🌬️🔥🤫",
+  "La viuda y las vasijas de aceite": "🏺🏺🫗",
+  "Los carros de fuego de Eliseo": "🐎🔥⛰️",
+  "La locura de Nabucodonosor": "👑🌿🐂",
+  "Jonás y la planta": "🌿🐛😠",
+  "Los cuatro jinetes": "🐎🐎🐎🐎",
+  "El arca y el ídolo Dagón": "🗿⬇️📦",
+  "Saúl busca las burras perdidas": "🫏🔍👑",
+  "Elías corre delante del carro": "🏃‍♂️🛞🌧️",
+  "Daniel no come la comida del rey": "🥦💧🙅‍♂️",
+  "La nube del tamaño de una mano": "☁️✋🌊",
+  "Gedeón derriba el altar de Baal": "🌙🪓🐂",
+  "Eliseo sana el agua con sal": "🧂💧✨",
+  "Jeremías en la cisterna": "🕳️🟤🙏",
+  "La viuda y el juez injusto": "👵⚖️😩",
+  "El amigo que llega a medianoche": "🌙🚪🍞",
+  "La parábola de la red": "🕸️🐟🗑️",
+  "El dragón rojo": "🐉7️⃣🔴",
+  "Dormir": "😴⛵⛈️",
+  "Abrazar": "🤗❤️🏃‍♂️",
+  "Leer": "📜👀🗣️",
+  "Saltar": "🦘😄🙌",
+  "Remar": "🚣‍♂️🌬️🌊",
+  "Tocar el arpa": "🎶✋🪕",
+  "Tocar la trompeta": "📯😤🎶",
+  "Gritar": "🗣️📢😮",
+  "Compartir": "🤲🍞👥",
+  "Danzar": "💃🪘🎉",
+  "Amar al prójimo": "❤️🧑‍🤝‍🧑✨",
+  "Descansar": "😌🛌7️⃣",
+  "Crear": "✨🌍🌞",
+  "Encender una lámpara": "🪔🔥✋",
+  "Buscar": "🔍👀❓",
+  "Robar": "🦹💰🏃",
+  "Nadar": "🏊🌊🏝️",
+  "Beber agua": "💧🏺😋",
+  "Cocinar": "🍲🔥🥄",
+  "Escuchar": "👂🪑😊",
+  "Nacer": "👶✨🌟",
+  "Volar": "🦅☁️⬆️",
+  "Dar regalos": "🎁🤲😊",
+  "Dar gracias": "🙏😊🙇",
+  "Obedecer": "👂✅➡️",
+  "Servir": "🍽️🤲😊",
+  "Navegar": "⛵🌊🧭",
+  "Velar": "👀🌙🪔",
+  "Tentar": "🐍👂😈",
+  "Negar": "🙅‍♂️❌🐓",
+  "Traicionar": "🤝💰😈",
+  "Esconderse": "🫣🌳🍃",
+  "Huir": "🏃‍♂️🌙💨",
+  "Recoger el maná": "🧺⚪🌅",
+  "Luchar": "🤼💪🌙",
+  "Formar del barro": "👐🟤🧍",
+  "Nombrar a los animales": "☝️🦒🐘",
+  "Regar": "🚿🌱💧",
+  "Mentir": "🤥🤞💰",
+  "Honrar a los padres": "👴👵🤗",
+  "Tomar la camilla y andar": "🛏️🚶‍♂️😄",
+  "Barrer": "🧹🏠🪙",
+  "Moler": "🌾🪨🔄",
+  "Echar suertes": "🎲🎲🤔",
+  "Amasar": "🫓👐🍞",
+  "Cavar un pozo": "⛏️🕳️💧",
+  "Sacudir el polvo de los pies": "🦶💨🏘️",
+  "Rasgar las vestiduras": "👘💔😭",
+  "Imponer las manos": "🙌🙇‍♂️✨",
+  "Dar el diezmo": "🔟🪙🏛️",
+  "Podar": "✂️🍇🌿",
+  "Moldear el barro": "👐🏺🌀",
+  "Expulsar demonios": "☝️👻💨",
+  "Murmurar": "🗣️😒⛺",
+  "Codiciar": "👀🏠🤤",
+  "Remendar las redes": "🪡🕸️⛵",
+  "Asar pescado": "🐟🔥🌅",
+  "Injertar": "🌿➕🫒",
+  "Espigar": "🌾🤲👩",
+  "Trillar": "🌾🔨🫣",
+  "Aventar": "🌾💨⬆️",
+  "Esquilar": "✂️🐑☁️",
+  "Empadronarse": "📋✍️👨‍👩‍👦",
+  "Justificar": "⚖️📄✅",
+  "Vestirse de luto": "👘⚱️😢",
+  "Ofrecer las primicias": "🧺🍇🙏",
+  "Pisar las uvas": "🍇🦶🍷",
+  "Ofrecer incienso": "💨🪔🏛️",
+  "Curtir pieles": "🐄🔪🌊",
+  "Hacer un voto": "✋🤞🙏",
+  "Embalsamar": "⚱️🌿🇪🇬",
+  "Fundir oro": "💍🔥🐂",
+  "Labrar piedras": "🪨⛏️🏛️",
+  "Proclamar desde las azoteas": "🏠📢🗣️",
+  "Zarandear": "🌾🔄💨",
 };
 // 4º emoji (o dos) para las tarjetas DIFÍCILES; se agrega sólo cuando el ítem
 // es 'Difícil', así los títulos que también existen en otra dificultad no cambian.
@@ -20008,12 +20619,9 @@ const EMOJI_ITEMS = PICTONARY_ITEMS.map((it) => {
   if (it.dificultad === 'Difícil') emojis += (EMOJI_HARD_EXTRA[it.titulo] || '');
   return { titulo: it.titulo, categoria: it.categoria, dificultad: it.dificultad, pista: it.pista, emojis };
 });
-// Elige una tarjeta al azar (sin dados), evitando las últimas jugadas.
-function emojiPickItem(history) {
-  const avoid = new Set(history || []);
-  const pool = EMOJI_ITEMS.filter((it) => !avoid.has(it.titulo));
-  const src = pool.length ? pool : EMOJI_ITEMS;
-  return src[Math.floor(Math.random() * src.length)];
+// Elige una tarjeta al azar (sin dados) del nivel elegido, evitando las últimas jugadas.
+function emojiPickItem(history, nivel) {
+  return pickByNivel(EMOJI_ITEMS, nivel, history, 'titulo');
 }
 
 
@@ -20026,8 +20634,8 @@ const PICTONARY_COLORS = [
 // Dado de categoría: 5 categorías disponibles + 1 cara repetida para
 // completar las 6 caras de un cubo.
 const CATEGORY_DIE_FACES = ['Lugares', 'Personajes', 'Historias', 'Objetos', 'Verbos / Acciones', 'Personajes'];
-// Dado de dificultad: 2 caras Fácil, 2 Mediano, 2 Difícil.
-const DIFFICULTY_DIE_FACES = ['Fácil', 'Fácil', 'Mediano', 'Mediano', 'Difícil', 'Difícil'];
+// Dado de dificultad: 2 caras Fácil, 2 Mediano, 1 Difícil y 1 Muy difícil.
+const DIFFICULTY_DIE_FACES = ['Fácil', 'Fácil', 'Mediano', 'Mediano', 'Difícil', 'Muy difícil'];
 
 /* Cubo con 6 caras en CSS 3D real (perspective + preserve-3d). `resultIndex`
    (0-5) indica qué cara debe quedar al frente; cuando cambia, el cubo gira
@@ -21026,7 +21634,7 @@ function PictabTableroGame({ session, users, myId, isAdmin, SID, onClose }) {
 
   /* ── PLAYING: cabecera de estado + tablero + pizarra + chat ── */
   const timeColor = over ? '#dc2626' : remaining < 20 ? '#c2410c' : '#a16207';
-  const dificultadColor = { 'Fácil': '#15803d', 'Mediano': '#c2410c', 'Difícil': '#dc2626' }[currentItem?.dificultad] || '#a16207';
+  const dificultadColor = NIVEL_COLORS[currentItem?.dificultad] || '#a16207';
 
   return h('div', { style: wrapStyle },
     headerBar,
@@ -21362,7 +21970,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
           dieBlock('Categoría', CATEGORY_DIE_FACES, catIdx, rollCategoryDie, '🎲 Tirar'),
           dieBlock('Dificultad', DIFFICULTY_DIE_FACES, difIdx, rollDifficultyDie, '🎲 Tirar'),
         ),
-        isDrawer && bothRolled ? h('button', { onClick: empezarDibujo, style: { padding: '14px 28px', background: '#ffd000', border: 'none', borderRadius: 20, color: '#0a0e2e', fontWeight: 900, fontSize: 15, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 8px 24px rgba(255,208,0,.4)' } }, `🎨 ¡A dibujar! (${game.difficultyRoll?.value === 'Difícil' ? '3:00' : '2:00'})`) : null,
+        isDrawer && bothRolled ? h('button', { onClick: empezarDibujo, style: { padding: '14px 28px', background: '#ffd000', border: 'none', borderRadius: 20, color: '#0a0e2e', fontWeight: 900, fontSize: 15, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 8px 24px rgba(255,208,0,.4)' } }, `🎨 ¡A dibujar! (${(game.difficultyRoll?.value === 'Difícil' || game.difficultyRoll?.value === 'Muy difícil') ? '3:00' : '2:00'})`) : null,
         !isDrawer ? h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 13, fontStyle: 'italic' } }, 'Esperando a que termine de tirar los dados…') : null,
         isAdmin ? h('button', { onClick: cancelarRolling, style: { border: 'none', background: 'none', color: 'var(--muted)', fontSize: 12, textDecoration: 'underline', cursor: 'pointer' } }, 'Cancelar y elegir a otra persona') : null,
       ),
@@ -21372,7 +21980,7 @@ function PictabLibreGame({ session, users, myId, isAdmin, SID, onClose }) {
   /* ── Jugando: pizarra + herramientas + chat lateral ── */
   const timeColor = over ? '#dc2626' : remaining < 20 ? '#c2410c' : '#a16207';
   const guessers = juegosUsers.filter((u) => u.uid !== currentDrawerId);
-  const dificultadColor = { 'Fácil': '#15803d', 'Mediano': '#c2410c', 'Difícil': '#dc2626' }[currentItem?.dificultad] || '#a16207';
+  const dificultadColor = NIVEL_COLORS[currentItem?.dificultad] || '#a16207';
   return h('div', { style: wrapStyle },
     headerBar, roster, toasts,
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', flexWrap: 'wrap', flexShrink: 0 } },
@@ -21583,7 +22191,7 @@ function EmojiResultOverlay({ result }) {
 // Tarjeta grande de emojis (pantalla de juego).
 function EmojiCard({ item, dim }) {
   if (!item) return null;
-  const difColor = { 'Fácil': '#15803d', 'Mediano': '#c2410c', 'Difícil': '#dc2626' }[item.dificultad] || '#a16207';
+  const difColor = NIVEL_COLORS[item.dificultad] || '#a16207';
   return h('div', {
     style: {
       width: '100%', maxWidth: 520, margin: '0 auto', background: 'linear-gradient(135deg,#fff,#f8f5ef)',
@@ -21682,7 +22290,7 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
   }, [chat.length]);
 
   const nuevaCarta = async () => {
-    const item = emojiPickItem(game.history);
+    const item = emojiPickItem(game.history, game.nivel);
     const history = [...(game.history || []), item.titulo].slice(-12);
     await ref().update({ gameState: 'playing', currentItem: item, roundStartTime: serverNow(), history, chat: null, solvedBy: null, result: null, hintShown: null });
   };
@@ -21824,6 +22432,7 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
           )),
         ) : null,
         isAdmin ? h('div', { style: { width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', gap: 10 } },
+          h(NivelSelector, { value: game.nivel, onChange: (v) => ref().update({ nivel: v }), accent: '#8b5cf6' }),
           h('button', { onClick: nuevaCarta, style: { padding: '15px 20px', background: '#8b5cf6', border: 'none', borderRadius: 14, color: '#fff', fontWeight: 900, fontSize: 15, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 10px 24px rgba(139,92,246,.35)' } }, empezado ? '▶ Siguiente carta' : '▶ Comenzar juego'),
           ranking.length > 0 ? h('button', { onClick: finalizar, style: { background: 'rgba(139,92,246,.14)', border: '1px solid rgba(139,92,246,.4)', borderRadius: 14, padding: '12px', color: '#6d28d9', fontWeight: 800, fontSize: 13, fontFamily: 'Barlow Condensed,sans-serif', letterSpacing: '.04em', textTransform: 'uppercase', cursor: 'pointer' } }, '🏆 Terminar y ver resultados') : null,
         ) : h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 14, maxWidth: 300 } }, gState === 'reveal' ? 'Esperando la siguiente carta… ' : 'Esperando que el admin comience… ', h(Spinner, { size: 22 })),

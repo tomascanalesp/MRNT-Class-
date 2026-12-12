@@ -28,3 +28,11 @@ App de una sola página (`index.html`, React sin build) publicada en GitHub Page
   (vocabulario de la Biblia: palabras sueltas, no el texto). Se regeneran con
   `python3 tools/bachillerato.py` (necesita `biblia/biblia.txt` para el segundo).
 - Las listas cortas (personajes, lugares, animales, comidas, chilenismos) están a mano en `index.html`.
+
+## Juegos de cartas (Pictonary, Emoji, Tabú, Quién soy)
+- Listas en `index.html`: `PICTONARY_ITEMS` (también la usa Emoji; cada título necesita su entrada en `EMOJI_MAP`),
+  `TABU_CARDS` y `QUIEN_SOY_PERSONAJES`. Todas las cartas llevan `dificultad`: `Fácil`, `Mediano`, `Difícil` o `Muy difícil`.
+- El admin elige el nivel en Tabú, Quién soy y Emoji (`NivelSelector`, se guarda en `sessions/<SID>/<juego>/nivel`);
+  Pictonary lo decide el dado (`DIFFICULTY_DIE_FACES`). Difícil y Muy difícil dan 3 min de dibujo.
+- Las referencias bíblicas de las cartas se verifican contra la NVI con `python3 tools/biblia.py "<ref>"` (nombres con la ortografía NVI).
+- `listas-juegos-biblicos.xlsx` es una copia para revisar las listas (no la lee la app): regenerarla si se cambian.
