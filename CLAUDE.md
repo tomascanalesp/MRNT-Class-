@@ -35,3 +35,11 @@ App de una sola página (`index.html`, React sin build) publicada en GitHub Page
   En pantalla nunca se muestra el video: solo un reproductor dibujado.
 - Quién escucha la música: `sessions/<SID>/cancionAudio` (`nadie` por defecto, `uno` = una persona, p. ej. la tele del salón, `pantalla`, `todos`).
 - Los avisos grandes duran 5 s, se pueden cerrar y no se repiten. Los errores de audio (voz y música) los ve solo el admin, máx. 1 vez cada 10 min.
+
+## Juegos de cartas (Pictonary, Emoji, Tabú, Quién soy)
+- Listas en `index.html`: `PICTONARY_ITEMS` (también la usa Emoji; cada título necesita su entrada en `EMOJI_MAP`),
+  `TABU_CARDS` y `QUIEN_SOY_PERSONAJES`. Todas las cartas llevan `dificultad`: `Fácil`, `Mediano`, `Difícil` o `Muy difícil`.
+- El admin elige el nivel en Tabú, Quién soy y Emoji (`NivelSelector`, se guarda en `sessions/<SID>/<juego>/nivel`);
+  Pictonary lo decide el dado (`DIFFICULTY_DIE_FACES`). Difícil y Muy difícil dan 3 min de dibujo.
+- Las referencias bíblicas de las cartas se verifican contra la NVI con `python3 tools/biblia.py "<ref>"` (nombres con la ortografía NVI).
+- `listas-juegos-biblicos.xlsx` es una copia para revisar las listas (no la lee la app): regenerarla si se cambian.
