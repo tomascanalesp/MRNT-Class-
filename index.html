@@ -22572,15 +22572,15 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
 //     tipo: 'Himno', youtubeId: 'XXXXXXXXXXX', inicio: 0, coro: 52, coroDur: 40 },
 const CANCION_SONGS = [
   // Canto tema JA oficial de cada año (los que todos conocen)
-  { id: 'brilla-en-mi', titulo: 'Brilla en mí', tipo: 'Tema JA 2009', grupo: 'Temas JA', youtubeId: 'UwEbtWrSr68', inicio: 0, coro: 50 },
-  { id: 'generacion-esperanza', titulo: 'Generación esperanza', tipo: 'Tema JA 2010', grupo: 'Temas JA', youtubeId: 'hse93Sc-iYM', inicio: 0, coro: 50 },
-  { id: 'renacer', titulo: 'Renacer', tipo: 'Tema JA 2012', grupo: 'Temas JA', youtubeId: 'VVhrDCHcHPU', inicio: 0, coro: 50 },
-  { id: 'la-unica-esperanza', titulo: 'La única esperanza', alias: ['Única esperanza'], tipo: 'Tema JA 2014', grupo: 'Temas JA', youtubeId: 'pKgt9j_trmU', inicio: 0, coro: 50 },
-  { id: 'yo-soy-el-mensaje', titulo: 'Yo soy el mensaje', tipo: 'Tema JA 2015', grupo: 'Temas JA', youtubeId: 'yAplcDYPGl0', inicio: 0, coro: 50 },
-  { id: 'mas-que-pasion', titulo: 'Más que pasión', tipo: 'Tema JA 2016', grupo: 'Temas JA', youtubeId: 'n0bqdSa8hMQ', inicio: 0, coro: 50 },
-  { id: 'yo-creo', titulo: 'Yo creo', tipo: 'Tema JA 2017', grupo: 'Temas JA', youtubeId: 'YyvfBAk5w9U', inicio: 0, coro: 50 },
+  { id: 'brilla-en-mi', titulo: 'Brilla en mí', tipo: 'Tema JA 2009', grupo: 'Temas JA', cd: 'CD JA 2009', youtubeId: 'UwEbtWrSr68', inicio: 0, coro: 50 },
+  { id: 'generacion-esperanza', titulo: 'Generación esperanza', tipo: 'Tema JA 2010', grupo: 'Temas JA', cd: 'CD JA 2010', youtubeId: 'hse93Sc-iYM', inicio: 0, coro: 50 },
+  { id: 'renacer', titulo: 'Renacer', tipo: 'Tema JA 2012', grupo: 'Temas JA', cd: 'CD JA 2012', youtubeId: 'VVhrDCHcHPU', inicio: 0, coro: 50 },
+  { id: 'la-unica-esperanza', titulo: 'La única esperanza', alias: ['Única esperanza'], tipo: 'Tema JA 2014', grupo: 'Temas JA', cd: 'CD JA 2014', youtubeId: 'pKgt9j_trmU', inicio: 0, coro: 50 },
+  { id: 'yo-soy-el-mensaje', titulo: 'Yo soy el mensaje', tipo: 'Tema JA 2015', grupo: 'Temas JA', cd: 'CD JA 2015', youtubeId: 'yAplcDYPGl0', inicio: 0, coro: 50 },
+  { id: 'mas-que-pasion', titulo: 'Más que pasión', tipo: 'Tema JA 2016', grupo: 'Temas JA', cd: 'CD JA 2016', youtubeId: 'n0bqdSa8hMQ', inicio: 0, coro: 50 },
+  { id: 'yo-creo', titulo: 'Yo creo', tipo: 'Tema JA 2017', grupo: 'Temas JA', cd: 'CD JA 2017', youtubeId: 'YyvfBAk5w9U', inicio: 0, coro: 50 },
   { id: 'fe-y-accion', titulo: 'Fe y acción', tipo: 'Tema JA 2018', grupo: 'Temas JA', youtubeId: 'hI8snHI-qMA', inicio: 0, coro: 50 },
-  { id: 'somos-tus-manos', titulo: 'Somos tus manos', tipo: 'Tema JA 2019', grupo: 'Temas JA', youtubeId: '0vHZ2RgBq10', inicio: 0, coro: 50 },
+  { id: 'somos-tus-manos', titulo: 'Somos tus manos', tipo: 'Tema JA 2019', grupo: 'Temas JA', cd: 'CD Joven Unión Chilena', youtubeId: '0vHZ2RgBq10', inicio: 0, coro: 50 },
   { id: 'todo-por-el', titulo: 'Todo por Él', tipo: 'Tema JA 2020', grupo: 'Temas JA', youtubeId: 'Qq1bzdb7fGs', inicio: 0, coro: 50 },
   { id: 'llego-la-hora', titulo: 'Llegó la hora', tipo: 'Tema JA 2021', grupo: 'Temas JA', youtubeId: 'eWCyrno50Kg', inicio: 0, coro: 50 },
   { id: 'yo-voy-tema-ja-2022', titulo: 'Yo voy', tipo: 'Tema JA 2022-2023', grupo: 'Temas JA', youtubeId: 'pyot7PtanJ0', inicio: 0, coro: 50 },
@@ -22759,6 +22759,47 @@ const CANCION_SONGS = [
   { id: 'samantha', titulo: 'Samantha', tipo: 'Conexión Cielo', grupo: 'Conexión Cielo', youtubeId: 'zJP7STn-GoA', inicio: 0, coro: 50 },
   { id: 'lo-llaman-mar', titulo: 'Lo llaman mar', tipo: 'Conexión Cielo', grupo: 'Conexión Cielo', youtubeId: 'QdIbHegUzSI', inicio: 0, coro: 50 },
   { id: 'gracias', titulo: 'Gracias', tipo: 'Conexión Cielo', grupo: 'Conexión Cielo', youtubeId: 'OxFzXXIMW4w', inicio: 0, coro: 50 },
+  // Adoradores 5 (en español, GrabadoraNT)
+  { id: 'intensamente', titulo: 'Intensamente', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'nsupZlRTkrQ', inicio: 0, coro: 50 },
+  { id: 'digno', titulo: 'Digno', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: '1j3xCxmoYj0', inicio: 0, coro: 50 },
+  { id: 'el-aire-que-respiro', titulo: 'El aire que respiro', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'kWgpYGGUwOk', inicio: 0, coro: 50 },
+  { id: 'santo-espiritu', titulo: 'Santo Espíritu', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'zbbjccaTGpM', inicio: 0, coro: 50 },
+  { id: 'gracia', titulo: 'Gracia', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'uAj5a8e4B0w', inicio: 0, coro: 50 },
+  { id: 'camino', titulo: 'Camino', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'dASCLnLBnog', inicio: 0, coro: 50 },
+  { id: 'el-va-a-actuar', titulo: 'Él va a actuar', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: '3ueut5U0i5Y', inicio: 0, coro: 50 },
+  { id: 'nuestra-mision', titulo: 'Nuestra misión', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'xSiHy5c3ISU', inicio: 0, coro: 50 },
+  { id: 'carta-de-amor', titulo: 'Carta de amor', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'M6cZv6VIi-A', inicio: 0, coro: 50 },
+  { id: 'te-alabare', titulo: 'Te alabaré', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'oo4-_UjuvO8', inicio: 0, coro: 50 },
+  { id: 'victoria', titulo: 'Victoria', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'atSOm4qp7Fw', inicio: 0, coro: 50 },
+  { id: 'usame', titulo: 'Úsame', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'ZvkC7NPnQ18', inicio: 0, coro: 50 },
+  { id: 'jesus-adoradores-5', titulo: 'Jesús', tipo: 'Adoradores 5', grupo: 'Adoradores', youtubeId: 'OwFGnZsT9zk', inicio: 0, coro: 50 },
+];
+
+/* Categorías de la lista de canciones (una canción puede estar en varias). */
+const CANCION_TAG_IDS = {
+  himno: ['oh-cuan-dulce-es-fiar-en-cristo', 'tal-como-soy', 'que-placer-servir-a-cristo', 'loamoste-oh-dios', 'maravillosa-gracia', 'oh-que-amigo', 'eterna-roca'],
+  venida: ['al-cielo-yo-voy', 'maranata', 'maranatha-que-glorioso-encuentro', 'el-cielo-te-espera', 'esta-regresando', 'ven-jesus', 'llego-la-hora', 'tengo-prisa', 'renacer', 'estamos-de-viaje', 'hay-una-esperanza', 'dios-nos-ha-dado-promesa', 'despues-de-la-tormenta'],
+  mision: ['plantando-iglesias', 'si-no-soy-yo-quien', 'yo-voy', 'yo-voy-tema-ja-2022', 'mision-esperanza', 'corazon-misionero', 'una-vida-en-mision', 'de-dos-en-dos', 'enviame-otra-vez', 'somos-tus-manos', 'tus-manos-sere', 'yo-soy-el-mensaje', 'empoderados-para-servir', 'nuestra-mision', 'usame', 'fe-y-accion', 'somos-la-luz', 'somos-la-iglesia', 'que-placer-servir-a-cristo', 'amigos-de-esperanza', 'mi-lugar-en-el-mundo', 'todo-por-el'],
+  adoracion: ['estoy-aqui-para-adorar', 'en-adoracion', 'adorarte', 'eres-santo', 'tu-eres-rey', 'jesus-es-digno', 'santo-es-el-senor', 'santo-es-el-senor-cd-ja-2017', 'diez-mil-razones', 'digno', 'te-alabare', 'en-su-presencia', 'alma-bendice', 'intensamente', 'el-aire-que-respiro', 'su-gloria', 'amarte-mas', 'tu-eres-mi-dios', 'eres-tu-mi-dios', 'el-es-mi-cancion', 'loamoste-oh-dios', 'santo-espiritu', 'ven-espiritu-santo', 'el-espiritu-de-dios', 'lluvia-tardia', 'hoy-es-dia-de-cantar', 'maravillas'],
+  cruz: ['mirando-a-la-cruz', 'levanto-la-cruz', 'la-sangre-de-jesus', 'tu-gracia-cantare', 'maravillosa-gracia', 'me-basta-con-tu-gracia', 'gracia', 'te-lo-debo-a-ti-jesus', 'tuyo-soy', 'tal-como-soy', 'carta-de-amor', 'nueva-creacion', 'barro', 'el-ladron'],
+  chile: ['yo-soy-el-mensaje'],
+};
+const cancionCd = (s) => s.cd || (/^CD /.test(s.tipo || '') ? s.tipo : null);
+const cancionHasTag = (s, k) => (CANCION_TAG_IDS[k] || []).includes(s.id) || (Array.isArray(s.tags) && s.tags.includes(k));
+const CANCION_CATS = [
+  { k: 'todas', label: 'Todas', test: () => true },
+  { k: 'nuevas', label: '🆕 No han sonado', test: (s, hist) => !hist.has(s.id) },
+  { k: 'tema', label: '⭐ Tema / lema JA', test: (s) => s.grupo === 'Temas JA' },
+  { k: 'cd', label: '💿 CDs JA', test: (s) => !!cancionCd(s) },
+  { k: 'conexion', label: '📻 Conexión Cielo', test: (s) => s.tipo === 'Conexión Cielo' },
+  { k: 'adoradores', label: '🙌 Adoradores 5', test: (s) => s.grupo === 'Adoradores' },
+  { k: 'venida', label: '☁️ Esperanza y 2ª venida', test: (s) => cancionHasTag(s, 'venida') || /esperanza|cielo|maranat/.test(cancionNorm(s.titulo)) },
+  { k: 'mision', label: '🌎 Misión', test: (s) => cancionHasTag(s, 'mision') },
+  { k: 'adoracion', label: '🎶 Adoración', test: (s) => cancionHasTag(s, 'adoracion') },
+  { k: 'cruz', label: '✝️ Cruz y gracia', test: (s) => cancionHasTag(s, 'cruz') },
+  { k: 'himno', label: '📖 Himnos clásicos', test: (s) => cancionHasTag(s, 'himno') },
+  { k: 'chile', label: '🇨🇱 Chile', test: (s) => /chile/i.test(`${s.tipo || ''} ${s.cd || ''}`) || cancionHasTag(s, 'chile') },
+  { k: 'mexico', label: '🇲🇽 México', test: (s) => /UMCH|México/.test(s.tipo || '') },
 ];
 const CANCION_COLOR = '#db2777', CANCION_DARK = '#9d174d';
 const CANCION_PTS = 10;
@@ -23078,6 +23119,8 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
   const [showAnswer, setShowAnswer] = useState(false);
   const [pickOpen, setPickOpen] = useState(false);
   const [pickQ, setPickQ] = useState('');
+  const [pickCat, setPickCat] = useState(() => { try { return sessionStorage.getItem('mrnt-cancion-cat') || 'todas'; } catch (e) { return 'todas'; } });
+  const [pickCd, setPickCd] = useState('');
   const [audioOpen, setAudioOpen] = useState(false);
   const [audioErr, setAudioErr] = useState(null);
   const lastCheckedRef = useRef(null);
@@ -23085,6 +23128,12 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
   const inputRef = useRef(null);
   const ref = () => db.ref(`sessions/${SID}/cancion`);
   const songs = CANCION_SONGS.filter((s) => s && s.id && s.youtubeId);
+  const histSet = new Set(game.history || []);
+  const catDef = CANCION_CATS.find((c) => c.k === pickCat) || CANCION_CATS[0];
+  const cdTipos = [...new Set(songs.map(cancionCd).filter(Boolean))].sort((a, b) => (/Chilena/.test(a) - /Chilena/.test(b)) || a.localeCompare(b, 'es', { numeric: true }));
+  const catSongs = songs.filter((s) => catDef.test(s, histSet) && (pickCat !== 'cd' || !pickCd || cancionCd(s) === pickCd));
+  const catName = pickCat === 'todas' ? '' : (pickCat === 'cd' && pickCd ? pickCd : catDef.label);
+  const chooseCat = (k) => { setPickCat(k); setPickCd(''); try { sessionStorage.setItem('mrnt-cancion-cat', k); } catch (e) {} };
 
   // ¿Este aparato reproduce la música?
   const mode = audioCfg.mode || 'nadie';
@@ -23133,8 +23182,9 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
     if (!songs.length) return null;
     if (id) return songs.find((s) => s.id === id) || null;
     const hist = new Set(game.history || []);
-    let pool = songs.filter((s) => !hist.has(s.id));
-    if (!pool.length) pool = songs;
+    const base = catSongs.length ? catSongs : songs;
+    let pool = base.filter((s) => !hist.has(s.id));
+    if (!pool.length) pool = base;
     return pool[Math.floor(Math.random() * pool.length)];
   };
   const startSong = async (id) => {
@@ -23276,13 +23326,28 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
     audioErrToast,
   );
   const audioCfgBox = isAdmin && !screen ? h(CancionAudioConfig, { SID, cfg: audioCfg, users }) : null;
-  const songPicker = isAdmin && !screen && pickOpen ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, maxHeight: 320, overflowY: 'auto', background: '#fff', border: '1px solid rgba(10,14,46,.12)', borderRadius: 14, padding: 6, display: 'flex', flexDirection: 'column', gap: 4 } },
-    h('input', { value: pickQ, onChange: (e) => setPickQ(e.target.value), placeholder: '🔎 Buscar por título o CD…', style: { position: 'sticky', top: 0, zIndex: 1, border: '1px solid rgba(10,14,46,.15)', borderRadius: 10, padding: '8px 10px', fontSize: 14, outline: 'none', background: '#fff', boxSizing: 'border-box', width: '100%' } }),
-    songs.filter((s) => { const q = cancionNorm(pickQ); return !q || cancionNorm(`${s.titulo} ${s.tipo || ''} ${(s.alias || []).join(' ')}`).includes(q); }).map((s) => h('button', { key: s.id, onClick: () => startSong(s.id), style: { textAlign: 'left', border: 'none', background: (game.history || []).includes(s.id) ? 'rgba(10,14,46,.04)' : 'rgba(219,39,119,.06)', borderRadius: 10, padding: '8px 10px', cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'center' } },
+  const songPicker = isAdmin && !screen && pickOpen ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, background: '#fff', border: '1px solid rgba(10,14,46,.12)', borderRadius: 14, padding: 6, display: 'flex', flexDirection: 'column', gap: 4 } },
+    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '0 0 4px' } },
+      h('input', { value: pickQ, onChange: (e) => setPickQ(e.target.value), placeholder: '🔎 Buscar por título o CD…', style: { border: '1px solid rgba(10,14,46,.15)', borderRadius: 10, padding: '8px 10px', fontSize: 14, outline: 'none', background: '#fff', boxSizing: 'border-box', width: '100%' } }),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2 } },
+        CANCION_CATS.map((c) => {
+          const n = songs.filter((s) => c.test(s, histSet)).length;
+          if (!n && c.k !== 'nuevas') return null;
+          const on = c.k === pickCat;
+          return h('button', { key: c.k, onClick: () => chooseCat(c.k), style: { flex: '0 0 auto', border: on ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.15)', background: on ? 'rgba(219,39,119,.12)' : '#fff', color: on ? CANCION_DARK : '#0a0e2e', borderRadius: 20, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' } }, `${c.label} (${n})`);
+        }),
+      ),
+      pickCat === 'cd' ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2 } },
+        ['', ...cdTipos].map((t) => h('button', { key: t || 'all', onClick: () => setPickCd(t), style: { flex: '0 0 auto', border: pickCd === t ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.12)', background: pickCd === t ? 'rgba(219,39,119,.1)' : 'rgba(10,14,46,.03)', color: '#0a0e2e', borderRadius: 16, padding: '4px 9px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' } }, t ? t.replace(/^CD /, '') : 'Todos los CD')),
+      ) : null,
+      pickCat !== 'todas' ? h('div', { style: { fontSize: 11.5, color: 'var(--muted)', padding: '0 2px' } }, `"Al azar" y "Siguiente canción" eligen solo de: ${catName}`) : null,
+    ),
+    (() => { const q = cancionNorm(pickQ); const list = catSongs.filter((s) => !q || cancionNorm(`${s.titulo} ${s.tipo || ''} ${s.cd || ''} ${(s.alias || []).join(' ')}`).includes(q)); return list.length ? null : h('div', { style: { padding: 12, textAlign: 'center', fontSize: 13, color: 'var(--muted)' } }, 'No hay canciones con ese filtro.'); })(),
+    h('div', { style: { maxHeight: isMobile ? '52vh' : 340, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 } }, catSongs.filter((s) => { const q = cancionNorm(pickQ); return !q || cancionNorm(`${s.titulo} ${s.tipo || ''} ${s.cd || ''} ${(s.alias || []).join(' ')}`).includes(q); }).map((s) => h('button', { key: s.id, onClick: () => startSong(s.id), style: { textAlign: 'left', border: 'none', background: (game.history || []).includes(s.id) ? 'rgba(10,14,46,.04)' : 'rgba(219,39,119,.06)', borderRadius: 10, padding: '8px 10px', cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'center' } },
       h('span', { style: { flex: 1, fontFamily: font, fontWeight: 700, fontSize: 14, color: '#0a0e2e' } }, s.titulo),
       s.tipo ? h('span', { style: { fontSize: 11, color: 'var(--muted)' } }, s.tipo) : null,
       (game.history || []).includes(s.id) ? h('span', { style: { fontSize: 11, color: 'var(--muted)' } }, '✓ ya sonó') : null,
-    )),
+    ))),
   ) : null;
 
   /* ── Resultados finales ── */
@@ -23305,7 +23370,7 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
       isAdmin && !screen ? (songs.length === 0
         ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, background: 'rgba(234,179,8,.12)', border: '1px solid rgba(161,98,7,.35)', borderRadius: 14, padding: '12px 14px', fontSize: 13, color: '#713f12', lineHeight: 1.45 } }, '🎼 Aún no hay canciones cargadas. Se agregan en la constante ', h('code', null, 'CANCION_SONGS'), ' de index.html (título, ID de YouTube y el segundo donde empieza el coro).')
         : h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, display: 'flex', flexWrap: 'wrap', gap: 10 } },
-          h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '15px 20px', fontSize: 15, boxShadow: '0 10px 24px rgba(219,39,119,.35)' }) }, '▶ Comenzar (canción al azar)'),
+          h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '15px 20px', fontSize: 15, boxShadow: '0 10px 24px rgba(219,39,119,.35)' }) }, catName ? `▶ Comenzar al azar · ${catName}` : '▶ Comenzar (canción al azar)'),
           h('button', { onClick: () => setPickOpen((v) => !v), style: softBtn() }, pickOpen ? '✕ Cerrar lista' : `🎼 Elegir canción (${songs.length})`),
         )) : h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 14 } }, 'Esperando que el admin comience… ', h(Spinner, { size: 22 })),
       songPicker,
@@ -23326,7 +23391,7 @@ function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
           ) : null,
           gState === 'paused' && !pausedBy ? h('button', { onClick: () => seguir(false), style: btn(CANCION_COLOR, '#fff') }, '▶ Reanudar') : null,
           gState === 'playing' ? h('button', { onClick: adminPausar, style: softBtn() }, '⏸ Pausar') : null,
-          gState === 'chorus' ? h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '13px 16px', fontSize: 14 }) }, '▶ Siguiente canción') : null,
+          gState === 'chorus' ? h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '13px 16px', fontSize: 14 }) }, catName ? `▶ Siguiente · ${catName}` : '▶ Siguiente canción') : null,
           gState === 'chorus' && clip && clip.running ? h('button', { onClick: pararMusica, style: softBtn() }, '⏹ Parar música') : null,
         ),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
