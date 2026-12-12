@@ -28,3 +28,10 @@ App de una sola página (`index.html`, React sin build) publicada en GitHub Page
   (vocabulario de la Biblia: palabras sueltas, no el texto). Se regeneran con
   `python3 tools/bachillerato.py` (necesita `biblia/biblia.txt` para el segundo).
 - Las listas cortas (personajes, lugares, animales, comidas, chilenismos) están a mano en `index.html`.
+
+## Adivina la canción (juego)
+- Código en `index.html` (`CancionController`, constantes `CANCION_*`); estado en `sessions/<SID>/cancion`.
+- Las canciones van en `CANCION_SONGS` (título, alias, tipo, `youtubeId`, `inicio` y `coro` en segundos).
+  En pantalla nunca se muestra el video: solo un reproductor dibujado.
+- Quién escucha la música: `sessions/<SID>/cancionAudio` (`nadie` por defecto, `uno` = una persona, p. ej. la tele del salón, `pantalla`, `todos`).
+- Los avisos grandes duran 5 s, se pueden cerrar y no se repiten. Los errores de audio (voz y música) los ve solo el admin, máx. 1 vez cada 10 min.
