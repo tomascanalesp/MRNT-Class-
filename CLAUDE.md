@@ -29,6 +29,13 @@ App de una sola página (`index.html`, React sin build) publicada en GitHub Page
   `python3 tools/bachillerato.py` (necesita `biblia/biblia.txt` para el segundo).
 - Las listas cortas (personajes, lugares, animales, comidas, chilenismos) están a mano en `index.html`.
 
+## Adivina la canción (juego)
+- Código en `index.html` (`CancionController`, constantes `CANCION_*`); estado en `sessions/<SID>/cancion`.
+- Las canciones van en `CANCION_SONGS` (título, alias, tipo, `youtubeId`, `inicio` y `coro` en segundos).
+  En pantalla nunca se muestra el video: solo un reproductor dibujado.
+- Quién escucha la música: `sessions/<SID>/cancionAudio` (`nadie` por defecto, `uno` = una persona, p. ej. la tele del salón, `pantalla`, `todos`).
+- Los avisos grandes duran 5 s, se pueden cerrar y no se repiten. Los errores de audio (voz y música) los ve solo el admin, máx. 1 vez cada 10 min.
+
 ## Juegos de cartas (Pictonary, Emoji, Tabú, Quién soy)
 - Listas en `index.html`: `PICTONARY_ITEMS` (también la usa Emoji; cada título necesita su entrada en `EMOJI_MAP`),
   `TABU_CARDS` y `QUIEN_SOY_PERSONAJES`. Todas las cartas llevan `dificultad`: `Fácil`, `Mediano`, `Difícil` o `Muy difícil`.

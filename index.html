@@ -80,6 +80,9 @@
 @keyframes mr-sRise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
 @keyframes mr-sPop{0%{opacity:0;transform:scale(.4)}100%{opacity:1;transform:scale(1)}}
 @keyframes mr-sWiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-10deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-4deg)}80%{transform:rotate(0)}}
+@keyframes confettiFall{0%{transform:translateY(0) rotate(0);opacity:1}100%{transform:translateY(110vh) rotate(600deg);opacity:.85}}
+@keyframes cancion-spin{to{transform:rotate(360deg)}}
+@keyframes cancion-eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
 html,body{margin:0;height:100%}
 #root{height:100%}
 </style>
@@ -187,6 +190,19 @@ const VOICE_ICE_SERVERS_FALLBACK = [
 // mire primero): siempre ordenado para que ambos lados escriban/lean el
 // mismo path.
 const voicePairKey = (a, b) => (a < b ? `${a}__${b}` : `${b}__${a}`);
+// Avisos de error de audio (chat de voz o música de los juegos): los ve SOLO
+// el admin y como mucho una vez cada 10 minutos (compartido entre pestañas
+// por localStorage). Devuelve true si toca mostrar uno ahora.
+const MRNT_AUDIO_ERR_EVERY_MS = 10 * 60 * 1000;
+function mrntAudioErrAllowed() {
+  const k = 'mrnt-audio-err-ts';
+  const now = Date.now();
+  let last = 0;
+  try { last = Number(window.localStorage.getItem(k)) || 0; } catch (_) {}
+  if (now - last < MRNT_AUDIO_ERR_EVERY_MS) return false;
+  try { window.localStorage.setItem(k, String(now)); } catch (_) {}
+  return true;
+}
 // Activities live INSIDE each room — admin starts them from the rail.
 const ACTS = [
   { key: 'confra',   icon: '🤝', label: 'Confraternización', color: '#eab308', dark: '#a16207' },
@@ -14101,6 +14117,7 @@ function GameSelectMenu({
   onStartPictonary,
   onStartEmoji,
   onStartBachi,
+  onStartCancion,
   onCancel
 }) {
   return /*#__PURE__*/React.createElement("div", {
@@ -14524,7 +14541,15 @@ function GameSelectMenu({
       h("div", { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 20, color: '#0f766e', textTransform: 'uppercase', letterSpacing: '.05em' } }, "Bachillerato Bíblico"),
       h("div", { style: { fontFamily: 'Barlow,sans-serif', fontSize: 13, color: '#0a0e2e', marginTop: 3, lineHeight: 1.4 } }, "Una letra, una palabra por categoría… ¡y STOP!"),
       h("div", { style: { fontSize: 11, color: 'var(--muted)', marginTop: 5, display: 'flex', gap: 10 } }, h("span", null, "6 categorías"), h("span", null, "Letra a elección o al azar"))),
-    h("span", { style: { fontSize: 20, color: '#0d9488', opacity: .6 } }, "›")), /*#__PURE__*/React.createElement("button", {
+    h("span", { style: { fontSize: 20, color: '#0d9488', opacity: .6 } }, "›")), h("button", {
+    onClick: onStartCancion,
+    style: { width: '100%', maxWidth: 380, background: '#ffffff', border: '1px solid rgba(10,14,46,.1)', borderRadius: 20, padding: '16px 20px', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 16, boxShadow: '0 12px 30px rgba(10,14,46,.1)' }
+  }, h("div", { style: { width: 4, alignSelf: 'stretch', borderRadius: 4, background: '#db2777', flexShrink: 0 } }),
+    h("div", { style: { flex: 1 } },
+      h("div", { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 20, color: '#9d174d', textTransform: 'uppercase', letterSpacing: '.05em' } }, "Adivina la Canción"),
+      h("div", { style: { fontFamily: 'Barlow,sans-serif', fontSize: 13, color: '#0a0e2e', marginTop: 3, lineHeight: 1.4 } }, "Coritos, himnos y canciones JA: ¡pausa y adivina!"),
+      h("div", { style: { fontSize: 11, color: 'var(--muted)', marginTop: 5, display: 'flex', gap: 10 } }, h("span", null, "Música de YouTube"), h("span", null, "El admin elige quién escucha"))),
+    h("span", { style: { fontSize: 20, color: '#db2777', opacity: .6 } }, "›")), /*#__PURE__*/React.createElement("button", {
     onClick: onCreateNew,
     style: {
       width: '100%',
@@ -15012,6 +15037,13 @@ function KahootController({
       onStartBachi: async () => {
         await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
         await db.ref(`sessions/${SID}/bachi`).set({
+          active: true,
+          gameState: 'idle'
+        });
+      },
+      onStartCancion: async () => {
+        await db.ref(`sessions/${SID}/build`).transaction(b => Math.max(b || 0, APP_BUILD));
+        await db.ref(`sessions/${SID}/cancion`).set({
           active: true,
           gameState: 'idle'
         });
@@ -22509,6 +22541,696 @@ function EmojiController({ session, users, myId, isAdmin, SID, onClose }) {
 }
 
 
+/* ═══ ADIVINA LA CANCIÓN ═══ */
+/* Suena una canción (audio de YouTube, sin mostrar el video: en pantalla se ve
+   un reproductor dibujado). El primero que la reconoce toca "¡La sé!": la
+   música se pausa para todos, aparece en grande quién pausó y SOLO esa persona
+   puede escribir en el chat (los demás ven lo que escribe). Si acierta —lo
+   detecta el chat aunque tenga faltas chicas, o lo marca el admin con
+   "✅ Adivinó"— suena el coro con un ¡Felicitaciones!
+   Estado en sessions/<SID>/cancion:
+     gameState: 'idle' | 'playing' | 'paused' | 'chorus' | 'finished'
+     song: copia de la canción en juego · history: ids ya tocadas
+     clip: { running, pos, ts } → segundo del audio = pos + (ahora - ts)/1000 si running
+     pausedBy: { uid, name, avatar, color } (null si pausó el admin)
+     tried/<uid>: ya falló con esta canción (no puede volver a pausarla)
+     chat/<id>: { uid, name, avatar, color, text, ts } · solvedBy: lock
+     popup: { kind: 'pause'|'win'|'reveal', ..., ts } (un solo aviso a la vez)
+     reveal: { titulo, uid, name, avatar, color } · scores/<uid> · players/<uid>
+     audioErr: { msg, ts } (lo ve solo el admin, máx. 1 vez cada 10 min)
+   Quién escucha la música: sessions/<SID>/cancionAudio = { mode, uid }
+     'nadie' (por defecto: todos muteados) | 'todos' | 'uno' (solo `uid`,
+     p. ej. quien está conectado a la tele del salón) | 'pantalla' (?screen=1) */
+
+// Catálogo. Cada canción:
+//   id: único · titulo: nombre oficial · alias: otros nombres con que se conoce
+//   tipo: 'Corito' | 'Himno' | 'JA' | … · youtubeId: id del video de YouTube
+//   inicio: segundo donde empieza a sonar para adivinar (0 = desde el principio)
+//   coro: segundo donde empieza el coro · coroDur: cuántos segundos suena el coro (40 por defecto)
+// Ejemplo:
+//   { id: 'cuan-grande', titulo: 'Cuán grande es Él', alias: ['Señor mi Dios al contemplar los cielos'],
+//     tipo: 'Himno', youtubeId: 'XXXXXXXXXXX', inicio: 0, coro: 52, coroDur: 40 },
+const CANCION_SONGS = [
+];
+const CANCION_COLOR = '#db2777', CANCION_DARK = '#9d174d';
+const CANCION_PTS = 10;
+const CANCION_WIN_RATIO = 0.75;   // parecido mínimo para darla por adivinada
+const CANCION_MAX_TRIES = 3;      // intentos escritos por pausa
+const CANCION_POPUP_MS = 5000;    // los avisos grandes se cierran solos a los 5 s
+const CANCION_STOP = new Set(['el', 'la', 'los', 'las', 'de', 'del', 'al', 'y', 'e', 'o', 'u', 'en', 'a', 'un', 'una', 'unos', 'unas', 'que', 'su', 'sus', 'mi', 'mis', 'tu', 'tus', 'me', 'te', 'se', 'lo', 'le', 'por', 'con', 'para', 'oh', 'es', 'yo']);
+
+// Hora del servidor de Firebase (corrige relojes desfasados entre aparatos,
+// para que la música quede sincronizada en la tele y en los celulares).
+let __cancionOffset = 0, __cancionOffsetOn = false;
+function cancionNow() {
+  if (!__cancionOffsetOn && window.db) {
+    __cancionOffsetOn = true;
+    try { db.ref('.info/serverTimeOffset').on('value', (s) => { __cancionOffset = Number(s.val()) || 0; }); } catch (_) {}
+  }
+  return Date.now() + __cancionOffset;
+}
+function cancionPos(clip) {
+  if (!clip) return 0;
+  const p = Number(clip.pos) || 0;
+  return clip.running ? p + Math.max(0, (cancionNow() - (Number(clip.ts) || cancionNow())) / 1000) : p;
+}
+
+// ¿Qué tan cerca está lo escrito del nombre de la canción? (0 a 1). Perdona
+// tildes, mayúsculas, signos, plurales y errores chicos de ortografía.
+function cancionNorm(s) {
+  return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function cancionWordSame(a, b) {
+  if (a === b || a + 's' === b || b + 's' === a || a + 'es' === b || b + 'es' === a) return true;
+  const L = Math.min(a.length, b.length);
+  if (L < 4 || Math.abs(a.length - b.length) > 2) return false;
+  return emojiLev(a, b) <= (L >= 8 ? 2 : 1);
+}
+function cancionCloseness(target, candidate) {
+  const t = cancionNorm(target), c = cancionNorm(candidate);
+  if (!t || !c) return 0;
+  if (t === c) return 1;
+  let tw = t.split(' ').filter((w) => !CANCION_STOP.has(w));
+  if (!tw.length) tw = t.split(' ');
+  const cw = c.split(' ');
+  const hit = tw.filter((w) => cw.some((x) => cancionWordSame(w, x))).length;
+  // Escribir media canción para "atinarle" no vale: si sobran muchas palabras, baja.
+  const extra = Math.max(0, cw.filter((w) => !CANCION_STOP.has(w)).length - tw.length - 2);
+  const words = Math.max(0, hit / tw.length - extra * 0.15);
+  const a = t.replace(/ /g, ''), b = c.replace(/ /g, '');
+  const chars = 1 - emojiLev(a, b) / Math.max(a.length, b.length);
+  return Math.min(0.99, Math.max(words, chars));
+}
+function cancionMatch(song, text) {
+  if (!song) return 0;
+  return [song.titulo].concat(song.alias || []).reduce((best, name) => Math.max(best, cancionCloseness(name, text)), 0);
+}
+
+// Avisos ya mostrados en este aparato: así un aviso nunca vuelve a aparecer
+// (ni al recargar ni al volver a montar la pantalla) y no se queda pegado.
+const CANCION_SEEN = new Set((() => { try { return JSON.parse(window.sessionStorage.getItem('mrnt-cancion-seen')) || []; } catch (_) { return []; } })());
+function cancionMarkSeen(k) {
+  CANCION_SEEN.add(k);
+  try { window.sessionStorage.setItem('mrnt-cancion-seen', JSON.stringify(Array.from(CANCION_SEEN).slice(-40))); } catch (_) {}
+}
+let __cancionUnlocked = false; // este aparato ya tocó "activar música"
+
+// Fuerza un re-render cada `ms` mientras `on` (para el tiempo del reproductor).
+function useCancionTick(on, ms) {
+  const [, set] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const iv = setInterval(() => set((n) => n + 1), ms);
+    return () => clearInterval(iv);
+  }, [on, ms]);
+}
+
+/* Reproductor de audio invisible (YouTube) — SOLO en los aparatos que tienen
+   permiso de escuchar. Los demás ni siquiera cargan el video. */
+function CancionAudio({ SID, videoId, clip, end }) {
+  const hostRef = useRef(null);
+  const playerRef = useRef(null);
+  const readyRef = useRef(false);
+  const propsRef = useRef({});
+  propsRef.current = { videoId, clip, end };
+  const errSentRef = useRef(0);
+  const [unlocked, setUnlocked] = useState(__cancionUnlocked);
+
+  const sync = () => {
+    const p = playerRef.current, YT = window.YT;
+    if (!p || !readyRef.current || !YT || !propsRef.current.videoId) return;
+    const { clip: c, end: e } = propsRef.current;
+    try {
+      if (__cancionUnlocked) { if (p.isMuted()) p.unMute(); p.setVolume(100); } else if (!p.isMuted()) p.mute();
+      const target = cancionPos(c);
+      const running = !!(c && c.running) && !(e != null && target >= e);
+      const st = p.getPlayerState();
+      const S = YT.PlayerState;
+      const cur = p.getCurrentTime() || 0;
+      if ((running || st === S.PAUSED) && st !== S.BUFFERING && Math.abs(cur - target) > 2.5) p.seekTo(target, true);
+      if (running && st !== S.PLAYING && st !== S.BUFFERING) p.playVideo();
+      if (!running && (st === S.PLAYING || st === S.BUFFERING)) p.pauseVideo();
+    } catch (_) {}
+  };
+  const destroy = () => {
+    try { playerRef.current && playerRef.current.destroy(); } catch (_) {}
+    playerRef.current = null;
+    readyRef.current = false;
+    if (hostRef.current) hostRef.current.innerHTML = '';
+  };
+  const reportErr = (code) => {
+    const reasons = { 2: 'el ID de YouTube no es válido', 5: 'el reproductor falló', 100: 'el video no existe o es privado', 101: 'el dueño del video no deja reproducirlo fuera de YouTube', 150: 'el dueño del video no deja reproducirlo fuera de YouTube' };
+    const msg = `La canción no se pudo reproducir: ${reasons[code] || 'error desconocido'} (código ${code}).`;
+    console.error('[MRNT] Adivina la canción:', msg);
+    if (Date.now() - errSentRef.current < 60000 || !SID) return;
+    errSentRef.current = Date.now();
+    db.ref(`sessions/${SID}/cancion/audioErr`).set({ msg, ts: cancionNow() }).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!videoId) { destroy(); return; }
+    let cancelled = false;
+    loadYouTubeAPI().then((YT) => {
+      if (cancelled || !hostRef.current) return;
+      const start = Math.max(0, Math.floor(cancionPos(propsRef.current.clip)));
+      const p = playerRef.current;
+      if (p && readyRef.current) {
+        try {
+          if (propsRef.current.clip && propsRef.current.clip.running) p.loadVideoById({ videoId, startSeconds: start });
+          else p.cueVideoById({ videoId, startSeconds: start });
+        } catch (_) {}
+        return;
+      }
+      destroy();
+      // El reproductor reemplaza a este div: lo creamos a mano para que React
+      // nunca toque un nodo que YouTube cambió.
+      const el = document.createElement('div');
+      hostRef.current.appendChild(el);
+      playerRef.current = new YT.Player(el, {
+        videoId, width: '200', height: '200',
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, start },
+        events: {
+          onReady: (e) => { readyRef.current = true; try { e.target.mute(); } catch (_) {} sync(); },
+          onError: (e) => reportErr(e && e.data),
+        },
+      });
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoId]);
+  useEffect(() => () => destroy(), []);
+  useEffect(() => { sync(); }, [clip && clip.running, clip && clip.pos, clip && clip.ts, end]);
+  useEffect(() => { const iv = setInterval(sync, 1000); return () => clearInterval(iv); }, []);
+
+  const unlock = () => {
+    __cancionUnlocked = true;
+    setUnlocked(true);
+    sync(); // dentro del toque: el navegador deja sonar el audio
+  };
+  return h(React.Fragment, null,
+    h('div', { ref: hostRef, 'aria-hidden': true, style: { position: 'fixed', left: 0, bottom: 0, width: 200, height: 200, opacity: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 } }),
+    !unlocked ? h('button', {
+      onClick: unlock,
+      style: { position: 'fixed', left: '50%', top: 64, transform: 'translateX(-50%)', zIndex: 270, maxWidth: '92vw', border: 'none', borderRadius: 999, padding: '14px 24px', background: `linear-gradient(135deg,${CANCION_COLOR},${CANCION_DARK})`, color: '#fff', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 16, letterSpacing: '.05em', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 12px 30px rgba(219,39,119,.45)', animation: 'mr-icPulse 1.6s ease-in-out infinite' }
+    }, '🔊 Toca aquí para activar la música en este aparato') : null,
+  );
+}
+
+/* Reproductor "dibujado": lo que ve todo el mundo (nunca el video). */
+function CancionPlayerArt({ song, clip, gState, pausedBy, reveal }) {
+  const running = !!(clip && clip.running) && (gState === 'playing' || gState === 'chorus');
+  useCancionTick(running, 500);
+  const inicio = gState === 'chorus' ? (Number(song?.coro) || 0) : (Number(song?.inicio) || 0);
+  let elapsed = Math.max(0, Math.floor(cancionPos(clip) - inicio));
+  const total = gState === 'chorus' ? (Number(song?.coroDur) || 40) : 90;
+  if (gState === 'chorus') elapsed = Math.min(elapsed, total);
+  const pct = Math.min(100, (elapsed / total) * 100);
+  const showTitle = gState === 'chorus' && reveal && reveal.titulo;
+  const status = gState === 'chorus' ? (running && elapsed < total ? '🎶 Suena el coro' : '🎶 Coro') : gState === 'paused' ? (pausedBy ? `⏸ Pausada por ${pausedBy.name}` : '⏸ Pausada') : gState === 'playing' ? '▶ Sonando…' : '🎵 Lista';
+  const disc = 'radial-gradient(circle at 50% 50%, #f9a8d4 0 15%, #0a0e2e 15.5% 17%, #1f2547 17.5% 30%, #111633 30.5% 31%, #1f2547 31.5% 45%, #111633 45.5% 46%, #1f2547 46.5% 60%, #111633 60.5% 61%, #1f2547 61.5% 100%)';
+  return h('div', {
+    style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, margin: '0 auto', borderRadius: 26, padding: '22px 22px 18px', background: 'linear-gradient(150deg,#0a0e2e 0%,#2a1140 55%,#6b1146 100%)', boxShadow: '0 24px 60px rgba(10,14,46,.35)', color: '#fff', display: 'flex', flexDirection: 'column', gap: 16, position: 'relative', overflow: 'hidden' }
+  },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: 18 } },
+      h('div', { style: { position: 'relative', width: 'clamp(110px, 30vw, 150px)', aspectRatio: '1 / 1', flexShrink: 0 } },
+        h('div', { style: { position: 'absolute', inset: 0, borderRadius: '50%', background: disc, boxShadow: '0 10px 30px rgba(0,0,0,.5), inset 0 0 0 2px rgba(255,255,255,.06)', animation: 'cancion-spin 2.6s linear infinite', animationPlayState: running ? 'running' : 'paused' } },
+          h('div', { style: { position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', fontSize: 'clamp(20px, 5vw, 28px)' } }, '🎵'),
+          h('div', { style: { position: 'absolute', left: '18%', top: '14%', width: '22%', height: '8%', borderRadius: '50%', background: 'rgba(255,255,255,.12)', transform: 'rotate(-35deg)' } }),
+        ),
+      ),
+      h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 } },
+        h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 11, letterSpacing: '.18em', textTransform: 'uppercase', color: '#f9a8d4' } }, song?.tipo ? `${song.tipo} · ${status}` : status),
+        h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: showTitle ? 'clamp(22px, 5vw, 30px)' : 'clamp(26px, 6vw, 36px)', lineHeight: 1.05, textTransform: 'uppercase', letterSpacing: '.03em', wordBreak: 'break-word' } }, showTitle ? reveal.titulo : '¿Qué canción es?'),
+        h('div', { style: { display: 'flex', alignItems: 'flex-end', gap: 4, height: 34 } },
+          [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('span', { key: i, style: { width: 6, height: '100%', borderRadius: 3, background: i % 2 ? '#f472b6' : '#fbbf24', transformOrigin: 'bottom', transform: running ? undefined : 'scaleY(.18)', animation: running ? `cancion-eq ${0.55 + (i % 4) * 0.17}s ease-in-out ${i * 0.07}s infinite` : 'none' } })),
+        ),
+      ),
+    ),
+    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+      h('div', { style: { height: 6, borderRadius: 3, background: 'rgba(255,255,255,.15)', overflow: 'hidden' } },
+        h('div', { style: { width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg,#fbbf24,#f472b6)', transition: 'width .5s linear' } }),
+      ),
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 12, color: 'rgba(255,255,255,.7)', letterSpacing: '.08em' } },
+        h('span', null, formatTime(elapsed)),
+        h('span', null, '⏮  ', running ? '⏸' : '▶', '  ⏭'),
+        h('span', null, gState === 'chorus' ? formatTime(total) : '--:--'),
+      ),
+    ),
+  );
+}
+
+/* Aviso grande (quién pausó / felicitaciones / era…). Se cierra solo a los
+   5 s, con ✕, tocando afuera o con Esc. Nunca se muestra dos veces. */
+function CancionPopup({ popup, myId }) {
+  const [shown, setShown] = useState(null);
+  useEffect(() => {
+    const ts = popup && popup.ts;
+    if (!ts || CANCION_SEEN.has(ts)) return;
+    cancionMarkSeen(ts);
+    // Dura 5 s desde que pasó (en todos los aparatos): si alguien entra tarde
+    // o recarga, ve solo lo que queda, o nada.
+    const left = CANCION_POPUP_MS - Math.max(0, cancionNow() - ts);
+    if (left < 1200) return;
+    setShown(Object.assign({}, popup, { left }));
+  }, [popup && popup.ts]);
+  useEffect(() => {
+    if (!shown) return;
+    const t = setTimeout(() => setShown(null), Math.min(CANCION_POPUP_MS, shown.left || CANCION_POPUP_MS));
+    const onKey = (e) => { if (e.key === 'Escape') setShown(null); };
+    window.addEventListener('keydown', onKey);
+    return () => { clearTimeout(t); window.removeEventListener('keydown', onKey); };
+  }, [shown && shown.ts]);
+  if (!shown) return null;
+  const close = () => setShown(null);
+  const kind = shown.kind;
+  const prof = { name: shown.name || 'Alguien', avatar: shown.avatar || '👤', color: shown.color || CANCION_COLOR };
+  const accent = kind === 'win' ? '#15803d' : kind === 'reveal' ? '#a16207' : CANCION_COLOR;
+  const isPause = kind === 'pause';
+  const mine = shown.uid && shown.uid === myId;
+  return h('div', {
+    onClick: (e) => { if (e.target === e.currentTarget) close(); },
+    // El aviso de pausa no bloquea la pantalla: quien pausó puede escribir altiro.
+    style: { position: 'fixed', inset: 0, zIndex: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: isPause ? 'rgba(10,14,46,.25)' : 'rgba(10,14,46,.45)', backdropFilter: isPause ? 'none' : 'blur(4px)', pointerEvents: isPause ? 'none' : 'auto' }
+  },
+    kind === 'win' ? h(Confetti, null) : null,
+    h('div', {
+      style: { position: 'relative', pointerEvents: 'auto', width: '100%', maxWidth: 460, background: kind === 'win' ? 'linear-gradient(135deg,#dcfce7,#fff)' : '#fff', borderRadius: 26, border: `4px solid ${accent}`, boxShadow: '0 30px 70px rgba(10,14,46,.4)', padding: '28px 24px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center', animation: 'mr-sPop .3s ease' }
+    },
+      h('button', { onClick: close, title: 'Cerrar', style: { position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: '50%', border: 'none', background: 'rgba(10,14,46,.1)', color: '#0a0e2e', fontSize: 16, cursor: 'pointer', lineHeight: 1 } }, '✕'),
+      kind === 'pause' ? h(React.Fragment, null,
+        h('div', { style: { fontSize: 46, lineHeight: 1 } }, '⏸'),
+        h(AvatarBubble, { profile: prof, size: 84 }),
+        h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 'clamp(26px, 7vw, 38px)', color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.03em', lineHeight: 1.05 } }, mine ? '¡Pausaste tú!' : `¡${prof.name} pausó!`),
+        h('div', { style: { fontSize: 15, color: '#0a0e2e', lineHeight: 1.4 } }, mine ? 'Di el nombre de la canción en voz alta o escríbelo en el chat.' : `${prof.name} tiene que adivinar la canción.`),
+      ) : kind === 'win' ? h(React.Fragment, null,
+        h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 'clamp(28px, 7vw, 40px)', color: '#15803d', textTransform: 'uppercase', letterSpacing: '.03em', lineHeight: 1.05 } }, '🎉 ¡Felicitaciones!'),
+        h(AvatarBubble, { profile: prof, size: 76 }),
+        h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 24, color: '#0a0e2e' } }, prof.name, shown.pts ? ` +${shown.pts}` : ''),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+          h('span', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.16em' } }, 'Adivinó'),
+          h('span', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 26, color: CANCION_DARK } }, shown.titulo || '—'),
+        ),
+        h('div', { style: { fontSize: 14, color: '#0a0e2e' } }, '🎶 ¡Ahora suena el coro!'),
+      ) : h(React.Fragment, null,
+        h('div', { style: { fontSize: 42, lineHeight: 1 } }, '🔍'),
+        h('span', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.16em' } }, 'La canción era'),
+        h('span', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 30, color: CANCION_DARK, lineHeight: 1.1 } }, shown.titulo || '—'),
+        h('div', { style: { fontSize: 14, color: '#0a0e2e' } }, '🎶 Escuchemos el coro'),
+      ),
+    ),
+  );
+}
+
+/* Admin: quién escucha la música. Por defecto nadie (todos muteados). */
+function CancionAudioConfig({ SID, cfg, users }) {
+  const mode = cfg.mode || 'nadie';
+  const set = (v) => db.ref(`sessions/${SID}/cancionAudio`).set(v).catch(() => {});
+  const opt = (key, label, hint) => h('button', {
+    key, onClick: () => set({ mode: key, uid: key === 'uno' ? (cfg.uid || null) : null }),
+    style: { flex: '1 1 120px', textAlign: 'left', borderRadius: 12, padding: '9px 11px', cursor: 'pointer', border: mode === key ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.15)', background: mode === key ? 'rgba(219,39,119,.1)' : '#fff' }
+  },
+    h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 900, fontSize: 14, color: mode === key ? CANCION_DARK : '#0a0e2e', textTransform: 'uppercase', letterSpacing: '.04em' } }, label),
+    h('div', { style: { fontSize: 11, color: 'var(--muted)', marginTop: 2, lineHeight: 1.3 } }, hint),
+  );
+  const people = Object.entries(users || {}).filter(([uid, u]) => uid && uid !== 'me' && u).map(([uid, u]) => ({ uid, ...u }));
+  return h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, background: '#fff', border: '1px solid rgba(10,14,46,.1)', borderRadius: 16, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 } },
+    h('div', { style: { fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 800, fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.12em' } }, '🔊 ¿Quién escucha la música?'),
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+      opt('nadie', '🔇 Nadie', 'Todos muteados'),
+      opt('uno', '📺 Una persona', 'Ej.: quien está en la tele del salón'),
+      opt('pantalla', '🖥️ Proyección', 'La pantalla abierta con ?screen=1'),
+      opt('todos', '🔊 Todos', 'Cada uno en su aparato'),
+    ),
+    mode === 'uno' ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+      people.length === 0 ? h('div', { style: { fontSize: 12, color: 'var(--muted)' } }, 'No hay nadie conectado todavía.') : people.map((u) => h('button', {
+        key: u.uid, onClick: () => set({ mode: 'uno', uid: u.uid }),
+        style: { display: 'flex', alignItems: 'center', gap: 6, borderRadius: 20, padding: '5px 11px 5px 5px', cursor: 'pointer', fontFamily: 'Barlow Condensed,sans-serif', fontWeight: 700, fontSize: 13, color: '#0a0e2e', border: cfg.uid === u.uid ? `2px solid ${CANCION_COLOR}` : '1px solid rgba(10,14,46,.12)', background: cfg.uid === u.uid ? 'rgba(219,39,119,.12)' : '#fff' }
+      }, h(AvatarBubble, { profile: u, size: 22 }), u.name || 'Sin nombre', cfg.uid === u.uid ? ' 🔊' : '')),
+    ) : null,
+    mode !== 'nadie' ? h('div', { style: { fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.4 } }, 'En ese aparato aparece un botón "🔊 Activar la música": hay que tocarlo una vez (el navegador no deja sonar audio sin un toque).') : null,
+  );
+}
+
+/* ── CancionController — el juego completo ── */
+function CancionController({ session, users, myId, isAdmin, SID, onClose }) {
+  const game = session?.cancion || {};
+  const gState = game.gameState || 'idle';
+  const song = game.song || null;
+  const clip = game.clip || null;
+  const scores = game.scores || {};
+  const players = game.players || {};
+  const pausedBy = game.pausedBy || null;
+  const tried = game.tried || {};
+  const reveal = game.reveal || null;
+  const audioCfg = session?.cancionAudio || {};
+  const screen = isScreenMode();
+  const isMobile = useIsMobile();
+  const [chatText, setChatText] = useState('');
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioErr, setAudioErr] = useState(null);
+  const lastCheckedRef = useRef(null);
+  const chatListRef = useRef(null);
+  const inputRef = useRef(null);
+  const ref = () => db.ref(`sessions/${SID}/cancion`);
+  const songs = CANCION_SONGS.filter((s) => s && s.id && s.youtubeId);
+
+  // ¿Este aparato reproduce la música?
+  const mode = audioCfg.mode || 'nadie';
+  const iHear = mode === 'todos' || (mode === 'uno' && !screen && !!audioCfg.uid && audioCfg.uid === myId) || (mode === 'pantalla' && screen);
+  const audioOn = !!song && (gState === 'playing' || gState === 'paused' || gState === 'chorus');
+  const chorusEnd = gState === 'chorus' && song ? (Number(song.coro) || 0) + (Number(song.coroDur) || 40) : null;
+  const hearName = mode === 'uno' ? ((users[audioCfg.uid] || players[audioCfg.uid] || {}).name || 'alguien') : null;
+
+  useEffect(() => { setShowAnswer(false); }, [game.startedAt]);
+
+  const chat = game.chat ? Object.entries(game.chat).map(([id, m]) => ({ id, ...m })).sort((a, b) => (a.ts || 0) - (b.ts || 0)) : [];
+  const idOf = (uid) => players[uid] || users[uid] || { name: 'Jugador', avatar: '👤', color: CANCION_COLOR };
+  const profOf = (u) => ({ name: (u && u.name) || 'Jugador', avatar: (u && u.avatar) || '👤', color: (u && u.color) || CANCION_COLOR });
+  const juegosUsers = Object.entries(users || {}).filter(([uid, u]) => effectiveZone(u) === 'juegos' && uid !== 'me').map(([uid, u]) => ({ uid, ...u }));
+  const participants = (() => {
+    const map = {};
+    juegosUsers.forEach((u) => { map[u.uid] = { uid: u.uid, ...profOf(u) }; });
+    Object.keys(scores).forEach((uid) => { if (!map[uid]) map[uid] = { uid, ...profOf(idOf(uid)) }; });
+    return Object.values(map);
+  })();
+  const ranking = Object.entries(scores).map(([uid, pts]) => ({ uid, pts: Number(pts) || 0, user: idOf(uid) })).sort((a, b) => b.pts - a.pts);
+
+  useEffect(() => {
+    const el = chatListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chat.length]);
+
+  // Errores de audio: solo el admin, una vez cada 10 min, y se cierran solos.
+  useEffect(() => {
+    const e = game.audioErr;
+    if (!isAdmin || screen || !e || !e.ts) return;
+    const k = 'err' + e.ts;
+    if (CANCION_SEEN.has(k)) return;
+    cancionMarkSeen(k);
+    if (Math.abs(cancionNow() - e.ts) > 60000 || !mrntAudioErrAllowed()) return;
+    setAudioErr(e.msg || 'La música no se pudo reproducir.');
+  }, [game.audioErr && game.audioErr.ts]);
+  useEffect(() => {
+    if (!audioErr) return;
+    const t = setTimeout(() => setAudioErr(null), CANCION_POPUP_MS);
+    return () => clearTimeout(t);
+  }, [audioErr]);
+
+  /* ── Acciones ── */
+  const pickSong = (id) => {
+    if (!songs.length) return null;
+    if (id) return songs.find((s) => s.id === id) || null;
+    const hist = new Set(game.history || []);
+    let pool = songs.filter((s) => !hist.has(s.id));
+    if (!pool.length) pool = songs;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+  const startSong = async (id) => {
+    const s = pickSong(id);
+    if (!s) return;
+    const now = cancionNow();
+    const inicio = Number(s.inicio) || 0;
+    const history = [...(game.history || []).filter((x) => x !== s.id), s.id].slice(-300);
+    setPickOpen(false);
+    await ref().update({
+      gameState: 'playing',
+      song: { id: s.id, titulo: s.titulo || '', alias: s.alias || null, tipo: s.tipo || null, youtubeId: s.youtubeId, inicio, coro: Number(s.coro) || 0, coroDur: Number(s.coroDur) || 40 },
+      clip: { running: true, pos: inicio, ts: now },
+      startedAt: now, history, pausedBy: null, tried: null, chat: null, solvedBy: null, reveal: null,
+    });
+  };
+  const iCanPause = !isAdmin && !screen && myId !== 'me' && gState === 'playing' && !tried[myId];
+  const pausar = async () => {
+    if (!iCanPause) return;
+    const prof = profOf(users[myId]);
+    const res = await ref().child('pausedBy').transaction((cur) => (cur ? undefined : { uid: myId, ...prof }));
+    if (!res.committed) return;
+    const pb = res.snapshot.val();
+    if (!pb || pb.uid !== myId) return;
+    const now = cancionNow();
+    await ref().update({
+      gameState: 'paused',
+      clip: { running: false, pos: cancionPos(clip), ts: now },
+      chat: null,
+      ['players/' + myId]: prof,
+      popup: { kind: 'pause', uid: myId, ...prof, ts: now },
+    });
+  };
+  const adminPausar = () => ref().update({ gameState: 'paused', clip: { running: false, pos: cancionPos(clip), ts: cancionNow() }, pausedBy: null });
+  // Sigue la música (tras un intento fallido o una pausa del admin).
+  const seguir = (markTried) => {
+    const upd = { gameState: 'playing', clip: { running: true, pos: Number(clip?.pos) || 0, ts: cancionNow() }, pausedBy: null, chat: null };
+    if (markTried && pausedBy && pausedBy.uid) upd['tried/' + pausedBy.uid] = true;
+    return ref().update(upd);
+  };
+  const desdeInicio = () => ref().update({ clip: { running: gState !== 'paused', pos: gState === 'chorus' ? (Number(song?.coro) || 0) : (Number(song?.inicio) || 0), ts: cancionNow() } });
+  const pararMusica = () => ref().update({ clip: { running: false, pos: cancionPos(clip), ts: cancionNow() } });
+  // winner = { uid, name, avatar, color } → adivinó · null → revelar sin ganador.
+  // Sólo un aparato adjudica: lock por transacción.
+  const resolver = async (winner) => {
+    if (!song) return;
+    const token = `${(winner && winner.uid) || 'x'}|${Date.now()}|${Math.random()}`;
+    const lock = await ref().child('solvedBy').transaction((cur) => cur || token);
+    if (!lock.committed || lock.snapshot.val() !== token) return;
+    const now = cancionNow();
+    const upd = { gameState: 'chorus', clip: { running: true, pos: Number(song.coro) || 0, ts: now }, pausedBy: null };
+    if (winner && winner.uid) {
+      const prof = profOf(winner);
+      upd['scores/' + winner.uid] = firebase.database.ServerValue.increment(CANCION_PTS);
+      upd['players/' + winner.uid] = prof;
+      upd.reveal = { titulo: song.titulo, uid: winner.uid, ...prof };
+      upd.popup = { kind: 'win', uid: winner.uid, ...prof, titulo: song.titulo, pts: CANCION_PTS, ts: now };
+    } else {
+      upd.reveal = { titulo: song.titulo };
+      upd.popup = { kind: 'reveal', titulo: song.titulo, ts: now };
+    }
+    await ref().update(upd);
+  };
+  const finalizar = async () => {
+    await saveGameHistory(SID, scores, Object.assign({}, users, players));
+    await ref().update({ gameState: 'finished', clip: { running: false, pos: 0, ts: cancionNow() }, popup: null });
+  };
+  const cerrar = async () => {
+    if (onClose) onClose();
+    await db.ref(`sessions/${SID}`).update({ phase: 'waiting' });
+    await db.ref(`sessions/${SID}/cancion`).remove();
+  };
+
+  // Chat: solo escribe quien pausó (máx. CANCION_MAX_TRIES intentos).
+  const myTries = chat.filter((m) => m.uid === myId).length;
+  const iAmGuesser = gState === 'paused' && pausedBy && pausedBy.uid === myId;
+  const canWrite = iAmGuesser && myTries < CANCION_MAX_TRIES;
+  const enviar = () => {
+    const t = chatText.trim().slice(0, 140);
+    if (!t || !canWrite) return;
+    const prof = profOf(users[myId]);
+    ref().child('chat').push({ uid: myId, ...prof, text: t, ts: cancionNow() }).catch(() => {});
+    setChatText('');
+  };
+
+  // A quien pausó se le pone el cursor en el chat altiro.
+  useEffect(() => {
+    if (iAmGuesser && inputRef.current) { try { inputRef.current.focus(); } catch (_) {} }
+  }, [iAmGuesser]);
+
+  // Detección automática: el admin y quien pausó revisan lo que escribe.
+  useEffect(() => {
+    if (gState !== 'paused' || !pausedBy || !song) return;
+    if (!isAdmin && myId !== pausedBy.uid) return;
+    const mine = chat.filter((m) => m.uid === pausedBy.uid);
+    const last = mine[mine.length - 1];
+    if (!last || last.id === lastCheckedRef.current) return;
+    lastCheckedRef.current = last.id;
+    if (cancionMatch(song, last.text) >= CANCION_WIN_RATIO) resolver({ uid: last.uid, name: last.name, avatar: last.avatar, color: last.color });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.length, gState, pausedBy && pausedBy.uid, song && song.id]);
+
+  const myZone = effectiveZone(users[myId]);
+  if (myZone !== 'juegos' && !isAdmin && !screen) return null;
+
+  /* ── UI ── */
+  const font = 'Barlow Condensed,sans-serif';
+  const btn = (bg, color, extra) => Object.assign({ border: 'none', borderRadius: 12, padding: '11px 14px', background: bg, color, fontFamily: font, fontWeight: 800, fontSize: 13, letterSpacing: '.04em', textTransform: 'uppercase', cursor: 'pointer', flex: '1 1 140px' }, extra || {});
+  const softBtn = (extra) => btn('rgba(219,39,119,.1)', CANCION_DARK, Object.assign({ border: '1px solid rgba(219,39,119,.35)' }, extra || {}));
+  const hearChip = h('span', {
+    title: 'Quién escucha la música',
+    style: { fontFamily: font, fontWeight: 700, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', borderRadius: 20, padding: '4px 10px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? 150 : 260, background: mode === 'nadie' ? 'rgba(10,14,46,.07)' : 'rgba(219,39,119,.12)', color: mode === 'nadie' ? 'var(--muted)' : CANCION_DARK }
+  }, mode === 'nadie' ? '🔇 Música muteada' : mode === 'todos' ? '🔊 Todos escuchan' : mode === 'pantalla' ? '🔊 Suena en la proyección' : `🔊 Suena en: ${hearName}`);
+  const headerBar = h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid rgba(10,14,46,.08)', flexShrink: 0 } },
+    h('span', { style: { fontSize: 22 } }, '🎵'),
+    h('span', { style: { fontFamily: font, fontWeight: 900, fontSize: 18, color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.05em', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, 'Adivina la Canción'),
+    hearChip,
+    isAdmin && !screen ? h('button', { onClick: cerrar, title: 'Cerrar juego', style: { border: 'none', background: 'rgba(239,68,68,.12)', color: '#dc2626', borderRadius: 20, padding: '6px 14px', fontWeight: 800, fontSize: 12, fontFamily: font, letterSpacing: '.04em', textTransform: 'uppercase', cursor: 'pointer' } }, '✕ Cerrar') : null,
+  );
+  const rankingList = (big) => ranking.length === 0 ? null : h('div', { style: { width: '100%', maxWidth: big ? 420 : 380, display: 'flex', flexDirection: 'column', gap: big ? 8 : 6 } },
+    ranking.map((r, i) => h('div', { key: r.uid, style: { display: 'flex', alignItems: 'center', gap: big ? 12 : 10, padding: big ? '12px 16px' : '8px 12px', borderRadius: big ? 14 : 12, background: big && i === 0 ? 'linear-gradient(135deg,rgba(219,39,119,.2),rgba(219,39,119,.05))' : 'rgba(10,14,46,.04)', border: big && i === 0 ? `2px solid ${CANCION_COLOR}` : 'none' } },
+      big ? h('div', { style: { fontFamily: font, fontWeight: 900, fontSize: 24, width: 36, textAlign: 'center' } }, i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`) : null,
+      h(AvatarBubble, { profile: r.user, size: big ? 40 : 28 }),
+      h('span', { style: { flex: 1, fontFamily: font, fontWeight: 700, fontSize: big ? 18 : 14, color: '#0a0e2e' } }, r.user.name),
+      h('span', { style: { fontFamily: font, fontWeight: 900, fontSize: big ? 22 : 14, color: CANCION_DARK } }, r.pts, big ? ' pts' : ''),
+    )),
+  );
+  const audioErrToast = audioErr ? h('div', { style: { position: 'fixed', left: '50%', top: 70, transform: 'translateX(-50%)', zIndex: 620, width: 420, maxWidth: '92vw', background: '#fff', border: '2px solid #ef4444', borderRadius: 14, padding: '12px 14px', boxShadow: '0 10px 30px rgba(10,14,46,.3)', display: 'flex', alignItems: 'flex-start', gap: 10 } },
+    h('span', { style: { fontSize: 20, lineHeight: 1 } }, '🎵⚠️'),
+    h('div', { style: { flex: 1, fontSize: 12.5, color: '#0a0e2e', lineHeight: 1.4 } }, h('div', { style: { fontFamily: font, fontWeight: 800, fontSize: 12, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '.04em' } }, 'Problema con la música (solo lo ves tú)'), audioErr),
+    h('button', { onClick: () => setAudioErr(null), style: { border: 'none', background: 'none', cursor: 'pointer', color: '#0a0e2e', fontSize: 16, padding: 2 } }, '✕'),
+  ) : null;
+  const shell = (body) => h('div', { style: { position: 'fixed', inset: 0, zIndex: 250, background: '#f8f5ef', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+    headerBar,
+    participants.length ? h(EmojiRoster, { juegosUsers: participants, scores, myId }) : null,
+    body,
+    iHear ? h(CancionAudio, { SID, videoId: audioOn ? song.youtubeId : null, clip, end: chorusEnd }) : null,
+    h(CancionPopup, { popup: game.popup, myId }),
+    audioErrToast,
+  );
+  const audioCfgBox = isAdmin && !screen ? h(CancionAudioConfig, { SID, cfg: audioCfg, users }) : null;
+  const songPicker = isAdmin && !screen && pickOpen ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, maxHeight: 260, overflowY: 'auto', background: '#fff', border: '1px solid rgba(10,14,46,.12)', borderRadius: 14, padding: 6, display: 'flex', flexDirection: 'column', gap: 4 } },
+    songs.map((s) => h('button', { key: s.id, onClick: () => startSong(s.id), style: { textAlign: 'left', border: 'none', background: (game.history || []).includes(s.id) ? 'rgba(10,14,46,.04)' : 'rgba(219,39,119,.06)', borderRadius: 10, padding: '8px 10px', cursor: 'pointer', display: 'flex', gap: 8, alignItems: 'center' } },
+      h('span', { style: { flex: 1, fontFamily: font, fontWeight: 700, fontSize: 14, color: '#0a0e2e' } }, s.titulo),
+      s.tipo ? h('span', { style: { fontSize: 11, color: 'var(--muted)' } }, s.tipo) : null,
+      (game.history || []).includes(s.id) ? h('span', { style: { fontSize: 11, color: 'var(--muted)' } }, '✓ ya sonó') : null,
+    )),
+  ) : null;
+
+  /* ── Resultados finales ── */
+  if (gState === 'finished') {
+    return shell(h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14, overflowY: 'auto' } },
+      h(Confetti, null),
+      h('div', { style: { fontSize: 54 } }, '🏆'),
+      h('h2', { style: { fontFamily: font, fontWeight: 900, fontSize: 30, color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.06em', margin: 0, textAlign: 'center' } }, '¡Adivina la Canción — Resultados!'),
+      ranking.length === 0 ? h('div', { style: { color: 'var(--muted)', fontSize: 14 } }, 'No hubo puntajes esta vez.') : rankingList(true),
+      isAdmin && !screen ? h('button', { onClick: cerrar, style: btn(CANCION_COLOR, '#fff', { flex: 'none', marginTop: 14, padding: '14px 32px', fontSize: 14 }) }, 'Cerrar juego') : null,
+    ));
+  }
+
+  /* ── Lobby (antes de la primera canción) ── */
+  if (gState === 'idle' || !song) {
+    return shell(h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 24, gap: 16, overflowY: 'auto' } },
+      h('div', { style: { fontSize: 50, marginTop: 8 } }, '🎵'),
+      h('p', { style: { textAlign: 'center', color: '#0a0e2e', fontSize: 14, maxWidth: 420, lineHeight: 1.5, margin: 0 } }, 'Va a sonar un corito, himno o canción JA. ¿La reconoces? Toca ', h('b', null, '"✋ ¡La sé!"'), ' para pausarla y di el nombre en voz alta o escríbelo en el chat. Si aciertas, ¡suena el coro!'),
+      audioCfgBox,
+      isAdmin && !screen ? (songs.length === 0
+        ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, background: 'rgba(234,179,8,.12)', border: '1px solid rgba(161,98,7,.35)', borderRadius: 14, padding: '12px 14px', fontSize: 13, color: '#713f12', lineHeight: 1.45 } }, '🎼 Aún no hay canciones cargadas. Se agregan en la constante ', h('code', null, 'CANCION_SONGS'), ' de index.html (título, ID de YouTube y el segundo donde empieza el coro).')
+        : h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, display: 'flex', flexWrap: 'wrap', gap: 10 } },
+          h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '15px 20px', fontSize: 15, boxShadow: '0 10px 24px rgba(219,39,119,.35)' }) }, '▶ Comenzar (canción al azar)'),
+          h('button', { onClick: () => setPickOpen((v) => !v), style: softBtn() }, pickOpen ? '✕ Cerrar lista' : `🎼 Elegir canción (${songs.length})`),
+        )) : h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 14 } }, 'Esperando que el admin comience… ', h(Spinner, { size: 22 })),
+      songPicker,
+    ));
+  }
+
+  /* ── En juego: reproductor + acciones + chat ── */
+  const chatOpen = gState === 'paused' || gState === 'chorus' || chat.length > 0;
+  const guesser = pausedBy ? profOf(pausedBy) : null;
+  const actionArea = (() => {
+    if (screen) return null;
+    if (isAdmin) {
+      return h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          gState === 'paused' && pausedBy ? h(React.Fragment, null,
+            h('button', { onClick: () => resolver({ uid: pausedBy.uid, ...guesser }), style: btn('#16a34a', '#fff') }, `✅ ${guesser.name} adivinó`),
+            h('button', { onClick: () => seguir(true), style: btn('#dc2626', '#fff') }, '❌ No adivinó · seguir'),
+          ) : null,
+          gState === 'paused' && !pausedBy ? h('button', { onClick: () => seguir(false), style: btn(CANCION_COLOR, '#fff') }, '▶ Reanudar') : null,
+          gState === 'playing' ? h('button', { onClick: adminPausar, style: softBtn() }, '⏸ Pausar') : null,
+          gState === 'chorus' ? h('button', { onClick: () => startSong(null), style: btn(CANCION_COLOR, '#fff', { padding: '13px 16px', fontSize: 14 }) }, '▶ Siguiente canción') : null,
+          gState === 'chorus' && clip && clip.running ? h('button', { onClick: pararMusica, style: softBtn() }, '⏹ Parar música') : null,
+        ),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          gState !== 'chorus' ? h('button', { onClick: () => setShowAnswer((v) => !v), style: softBtn() }, showAnswer ? '🙈 Ocultar respuesta' : '👁️ Ver respuesta') : null,
+          h('button', { onClick: desdeInicio, style: softBtn() }, gState === 'chorus' ? '⏮ Coro de nuevo' : '⏮ Desde el inicio'),
+          gState !== 'chorus' ? h('button', { onClick: () => resolver(null), style: softBtn() }, '🔍 Revelar (nadie)') : null,
+          h('button', { onClick: () => setPickOpen((v) => !v), style: softBtn() }, pickOpen ? '✕ Cerrar lista' : '🎼 Elegir canción'),
+          h('button', { onClick: () => setAudioOpen((v) => !v), style: softBtn() }, audioOpen ? '✕ Audio' : '🔊 Audio'),
+          h('button', { onClick: finalizar, style: softBtn() }, '🏁 Terminar juego'),
+        ),
+        showAnswer && gState !== 'chorus' ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, background: 'rgba(219,39,119,.08)', border: `2px dashed ${CANCION_COLOR}`, borderRadius: 14, padding: '10px 14px' } },
+          h('span', { style: { fontSize: 20 } }, '🔑'),
+          h('div', null,
+            h('div', { style: { fontFamily: font, fontWeight: 800, fontSize: 10.5, color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.14em' } }, 'Respuesta · solo la ves tú'),
+            h('div', { style: { fontFamily: font, fontWeight: 900, fontSize: 22, color: '#0a0e2e' } }, song.titulo),
+          ),
+        ) : null,
+        songPicker,
+        audioOpen ? audioCfgBox : null,
+        gState !== 'chorus' && participants.length > 0 ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, background: 'rgba(10,14,46,.03)', borderRadius: 14, padding: 10 } },
+          h('div', { style: { fontFamily: font, fontWeight: 700, fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.12em' } }, '¿Alguien la adivinó en voz alta? Toca quién fue:'),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+            participants.filter((u) => u.uid !== myId && !(mode === 'uno' && u.uid === audioCfg.uid)).map((u) => h('button', { key: u.uid, onClick: () => resolver(u), style: { display: 'flex', alignItems: 'center', gap: 6, background: '#fff', border: '1px solid rgba(10,14,46,.12)', borderRadius: 20, padding: '5px 10px 5px 5px', cursor: 'pointer', fontFamily: font, fontWeight: 700, fontSize: 12.5, color: '#0a0e2e' } }, h(AvatarBubble, { profile: u, size: 22 }), u.name)),
+          ),
+        ) : null,
+      );
+    }
+    // Jugador
+    if (gState === 'playing') {
+      const blocked = !!tried[myId];
+      return h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 } },
+        h('button', {
+          onClick: pausar, disabled: !iCanPause,
+          style: { width: 'min(60vw, 210px)', height: 'min(60vw, 210px)', flexShrink: 0, borderRadius: '50%', border: '6px solid #fff', cursor: iCanPause ? 'pointer' : 'not-allowed', background: iCanPause ? `radial-gradient(circle at 35% 30%, #f472b6, ${CANCION_COLOR} 55%, ${CANCION_DARK})` : 'rgba(10,14,46,.15)', color: '#fff', fontFamily: font, fontWeight: 900, fontSize: 'clamp(26px, 7vw, 34px)', textTransform: 'uppercase', letterSpacing: '.04em', boxShadow: iCanPause ? '0 16px 40px rgba(219,39,119,.45)' : 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, lineHeight: 1 }
+        }, h('span', { style: { fontSize: '1.5em' } }, '✋'), '¡La sé!'),
+        h('div', { style: { fontSize: 12.5, color: 'var(--muted)', textAlign: 'center' } }, blocked ? 'Ya intentaste con esta canción — espera la siguiente.' : 'Tócalo apenas la reconozcas: se pausa para todos.'),
+      );
+    }
+    if (gState === 'paused') {
+      return h('div', { style: { textAlign: 'center', fontFamily: font, fontWeight: 800, fontSize: 18, color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.04em' } },
+        iAmGuesser ? '🎤 ¡Tu turno! Dila en voz alta o escríbela en el chat' : pausedBy ? `⏸ ${guesser.name} está adivinando…` : '⏸ El admin pausó la canción');
+    }
+    return h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 14 } }, '🎶 Disfruta el coro… esperando la siguiente canción ', h(Spinner, { size: 18 }));
+  })();
+
+  const pausedBanner = gState === 'paused' && pausedBy ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', border: `2px solid ${CANCION_COLOR}`, borderRadius: 16, padding: '8px 14px' } },
+    h(AvatarBubble, { profile: guesser, size: 36 }),
+    h('div', { style: { flex: 1, fontFamily: font, fontWeight: 900, fontSize: 17, color: CANCION_DARK, textTransform: 'uppercase', letterSpacing: '.03em' } }, `⏸ ${guesser.name} pausó`),
+  ) : null;
+  const winnerBanner = gState === 'chorus' && reveal ? h('div', { style: { width: '100%', boxSizing: 'border-box', maxWidth: 520, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 10, background: reveal.uid ? 'rgba(34,197,94,.12)' : 'rgba(234,179,8,.12)', border: `2px solid ${reveal.uid ? '#16a34a' : '#ca8a04'}`, borderRadius: 16, padding: '8px 14px' } },
+    reveal.uid ? h(AvatarBubble, { profile: profOf(reveal), size: 36 }) : h('span', { style: { fontSize: 26 } }, '🔍'),
+    h('div', { style: { flex: 1, fontFamily: font, fontWeight: 900, fontSize: 16, color: reveal.uid ? '#15803d' : '#a16207', textTransform: 'uppercase', letterSpacing: '.03em' } }, reveal.uid ? `🎉 ¡Felicitaciones, ${reveal.name}! +${CANCION_PTS}` : 'Nadie la adivinó'),
+  ) : null;
+
+  const chatPanel = h('div', { style: { flex: isMobile ? 'none' : '0 0 320px', display: 'flex', flexDirection: 'column', height: isMobile ? 250 : 'auto', background: '#fff', border: '1px solid rgba(10,14,46,.1)', borderRadius: 16, overflow: 'hidden' } },
+    h('div', { style: { padding: '8px 12px', borderBottom: '1px solid rgba(10,14,46,.08)', flexShrink: 0, fontFamily: font, fontWeight: 800, fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.1em' } }, '💬 Respuestas'),
+    h('div', { ref: chatListRef, style: { flex: 1, overflowY: 'auto', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 } },
+      chat.length === 0 ? h('div', { style: { textAlign: 'center', color: 'var(--muted)', fontSize: 12.5, marginTop: 12, lineHeight: 1.45 } },
+        !chatOpen ? 'El chat se abre cuando alguien pausa la canción. Solo quien pausó puede escribir; todos ven lo que escribe.' : gState === 'paused' && pausedBy ? `Esperando la respuesta de ${guesser.name}…` : 'Sin respuestas escritas.')
+        : chat.map((m) => {
+          const ok = song && cancionMatch(song, m.text) >= CANCION_WIN_RATIO;
+          return h('div', { key: m.id, style: { display: 'flex', gap: 6, alignItems: 'flex-start' } },
+            h(AvatarBubble, { profile: m, size: 20 }),
+            h('div', null,
+              h('span', { style: { fontFamily: font, fontWeight: 800, fontSize: 11.5, color: m.color || '#0a0e2e' } }, m.name, ' '),
+              h('span', { style: { fontSize: 14, color: '#0a0e2e', fontWeight: ok ? 800 : 400 } }, m.text, ok ? ' ✅' : ''),
+            ),
+          );
+        }),
+    ),
+    !screen && !isAdmin ? h('div', { style: { display: 'flex', gap: 6, padding: 8, borderTop: '1px solid rgba(10,14,46,.08)', flexShrink: 0 } },
+      h('input', {
+        ref: inputRef, value: chatText, onChange: (e) => setChatText(e.target.value),
+        onKeyDown: (e) => { if (e.key === 'Enter') enviar(); },
+        disabled: !canWrite, maxLength: 140,
+        placeholder: canWrite ? `Nombre de la canción… (${CANCION_MAX_TRIES - myTries} intento${CANCION_MAX_TRIES - myTries === 1 ? '' : 's'})` : iAmGuesser ? 'Sin más intentos: el admin decide' : gState === 'paused' && pausedBy ? `Solo ${guesser.name} puede escribir` : 'Pausa la canción para responder',
+        style: { flex: 1, minWidth: 0, border: '1px solid rgba(10,14,46,.15)', borderRadius: 20, padding: '8px 14px', fontSize: 14, fontFamily: 'inherit', background: canWrite ? '#fff' : 'rgba(10,14,46,.04)' }
+      }),
+      h('button', { onClick: enviar, disabled: !canWrite, style: { border: 'none', background: canWrite ? CANCION_COLOR : 'rgba(219,39,119,.3)', color: '#fff', borderRadius: 20, padding: '8px 16px', fontWeight: 800, fontSize: 13, cursor: canWrite ? 'pointer' : 'not-allowed' } }, 'Enviar'),
+    ) : null,
+  );
+
+  return shell(h('div', { style: { flex: 1, display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 14, padding: '10px 16px 16px', overflow: 'auto', minHeight: 0 } },
+    h('div', { style: { flex: isMobile ? 'none' : 2, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0 } },
+      h(CancionPlayerArt, { song, clip, gState, pausedBy, reveal }),
+      pausedBanner,
+      winnerBanner,
+      actionArea,
+    ),
+    chatPanel,
+  ));
+}
+
+
 /* ═══ BACHILLERATO BÍBLICO ═══ */
 /* Una letra, una palabra por categoría. El primero que completa dice STOP.
    Estado en sessions/<SID>/bachi:
@@ -23961,6 +24683,7 @@ class Component extends React.Component {
     if (this._msgsRef)      this._msgsRef.off();
     if (this._chatRxRef)    this._chatRxRef.off();
     if (this._voiceRef)     this._voiceRef.off();
+    clearTimeout(this._voiceErrTimer);
     this._closeAllVoicePeers();
     this._presenceReady = false;
     if (this._presenceTimer) clearInterval(this._presenceTimer);
@@ -24396,9 +25119,19 @@ class Component extends React.Component {
   // "andando" en apariencia pero sin señalizar nada, en silencio total. Con
   // esto queda un aviso en pantalla (una sola vez) + el error real en la
   // consola, para poder diagnosticarlo sin adivinar.
+  // El aviso en pantalla es SOLO para el admin (el resto queda en la consola),
+  // solo si el audio está habilitado (si el admin lo tiene apagado a
+  // propósito no es un error), máx. 1 vez cada 10 min, y se cierra solo a
+  // los 5 s (o con ×).
   _reportVoiceError = (msg, err) => {
     console.error('[MRNT] Voz:', msg, err);
-    if (!this.state.voiceError) this.setState({ voiceError: `${msg}${err && err.code ? ` (${err.code})` : ''}` });
+    if (!this.isAdmin || this.screenMode) return;
+    if (!this.state.session?.voiceAllowed) return;
+    if (this.state.voiceError) return;
+    if (!mrntAudioErrAllowed()) return;
+    this.setState({ voiceError: `${msg}${err && err.code ? ` (${err.code})` : ''}` });
+    clearTimeout(this._voiceErrTimer);
+    this._voiceErrTimer = setTimeout(() => this.setState({ voiceError: null }), 5000);
   };
   _syncVoicePeers = (presentUids) => {
     if (this.screenMode || !this.uid) return;
@@ -24990,6 +25723,7 @@ class Component extends React.Component {
       if (sess.pictonary?.active) return h(PictonaryController, Object.assign({}, cp, { onEndPictonary: () => db.ref(`sessions/${this.SID}/pictonary`).remove() }));
       if (sess.emoji?.active) return h(EmojiController, Object.assign({}, cp, { onEndEmoji: () => db.ref(`sessions/${this.SID}/emoji`).remove() }));
       if (sess.bachi?.active) return h(BachiController, cp);
+      if (sess.cancion?.active) return h(CancionController, cp);
       return h(KahootController, Object.assign({}, cp, {
         gameHistory: this.state.gameHistory || {},
         onEndJuegos: () => this._endRoomActivity('juegos')
@@ -25475,7 +26209,7 @@ class Component extends React.Component {
         onEndTemplo: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', templo: null, survey: null }),
         onOpenStats: () => this.setState({ activity: 'admin-stats' }),
         onToggleWordCloud: this._toggleWordCloud,
-        onResetSession: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', confra: null, repaso: null, juegos: null, mision: null, templo: null, presentation: null, video: null, wordcloud: null, tabu: null, quiensoy: null, dibuja: null, pictonary: null, emoji: null, bachi: null }),
+        onResetSession: () => db.ref(`sessions/${this.SID}`).update({ phase: 'waiting', confra: null, repaso: null, juegos: null, mision: null, templo: null, presentation: null, video: null, wordcloud: null, tabu: null, quiensoy: null, dibuja: null, pictonary: null, emoji: null, bachi: null, cancion: null }),
         onOpenDownload: () => this.setState({ activity: 'download' }),
         onOpenSurveyResults: () => this.setState({ activity: 'survey-results' }),
         surveyResponses: st.surveyResponses || {},
@@ -25538,10 +26272,10 @@ class Component extends React.Component {
       },
         h('span', { style: { fontSize: 20, lineHeight: 1 } }, '🎙️⚠️'),
         h('div', { style: { flex: 1, fontFamily: 'var(--font-body)', fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.4 } },
-          h('div', { style: { fontWeight: 800, marginBottom: 2, fontFamily: 'var(--font-display)', letterSpacing: '.02em', color: '#dc2626', fontSize: 12, textTransform: 'uppercase' } }, 'Chat de voz con problemas'),
+          h('div', { style: { fontWeight: 800, marginBottom: 2, fontFamily: 'var(--font-display)', letterSpacing: '.02em', color: '#dc2626', fontSize: 12, textTransform: 'uppercase' } }, 'Chat de voz con problemas (solo lo ves tú)'),
           st.voiceError
         ),
-        h('button', { onClick: () => this.setState({ voiceError: null }), style: { border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 16, padding: 2 } }, '×'),
+        h('button', { onClick: () => { clearTimeout(this._voiceErrTimer); this.setState({ voiceError: null }); }, title: 'Cerrar', style: { border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-soft)', fontSize: 16, padding: 2 } }, '×'),
       ) : null
     );
   }
